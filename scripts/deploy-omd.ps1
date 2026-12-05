@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [string]$RootDomain = 'ohmydoc.eu',
-    [Parameter(Mandatory)][string]$LetsEncryptEmail,
+    [string]$LetsEncryptEmail = 'info@ohmydoc.eu',
     [string]$ServerHost = '5.189.187.252',
     [string]$SshUser = 'root',
     [ValidateRange(1, 65535)][int]$SshPort = 22,
@@ -39,13 +39,21 @@ if (-not (Test-Path -LiteralPath $WarPath)) { throw "WAR not found: $WarPath" }
 
 $scriptFile = Join-Path $PSScriptRoot 'remote\deploy-omd.sh'
 $remoteWar = '/tmp/realityweb-' + [Guid]::NewGuid().ToString('N') + '.war'
-$remoteScript = '/tmp/realityweb-deploy-' + [Guid]::NewGuid().ToString('N') + '.sh'
 $destination = $SshUser + '@' + $ServerHost + ':' + $remoteWar
-& scp.exe -P $SshPort $WarPath $destination
+Write-Host "Uploading $([System.IO.Path]::GetFileName($WarPath)) to $ServerHost (SSH password 1 of 2)..." -ForegroundColor Cyan
+& scp.exe -P $SshPort -o ConnectTimeout=20 -- $WarPath $destination
 if ($LASTEXITCODE -ne 0) { throw 'SCP of WAR failed.' }
-& scp.exe -P $SshPort $scriptFile ($SshUser + '@' + $ServerHost + ':' + $remoteScript)
-if ($LASTEXITCODE -ne 0) { throw 'SCP of deployment script failed.' }
+
+$scriptContent = [System.IO.File]::ReadAllText($scriptFile).Replace("`r`n", "`n").Replace("`r", "`n")
+$scriptBase64 = [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($scriptContent))
+function ConvertTo-BashSingleQuotedArgument([string]$Value) {
+    return "'" + $Value.Replace("'", "'\''") + "'"
+}
+
 $remoteShell = if ($SshUser -eq 'root') { 'bash' } else { 'sudo bash' }
-$remoteCommand = "$remoteShell $remoteScript $domain $remoteWar $LetsEncryptEmail $TomcatWebapps $TomcatService"
-& ssh.exe -p $SshPort ($SshUser + '@' + $ServerHost) $remoteCommand
+$remoteArguments = @($domain, $remoteWar, $LetsEncryptEmail, $TomcatWebapps, $TomcatService) |
+    ForEach-Object { ConvertTo-BashSingleQuotedArgument $_ }
+$remoteCommand = "printf '%s' '$scriptBase64' | base64 --decode | $remoteShell -s -- $($remoteArguments -join ' ')"
+Write-Host 'Installing the WAR and configuring HTTPS on the server (SSH password 2 of 2)...' -ForegroundColor Cyan
+& ssh.exe -p $SshPort -o ConnectTimeout=20 -- ($SshUser + '@' + $ServerHost) $remoteCommand
 if ($LASTEXITCODE -ne 0) { throw 'OMD server deployment failed.' }

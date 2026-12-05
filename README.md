@@ -63,10 +63,10 @@ The remote script transfers a versioned image and starts the Compose stack with 
 
 ## Deployment
 
-The default server script connects to `root@5.189.187.252:22` (matching the OMD deployment), publishes `realityweb.ohmydoc.eu`, checks DNS and installs a Let's Encrypt certificate through Certbot/Nginx. It deploys to the dedicated `/realityweb` Tomcat context so it leaves the server's `ROOT` application in place. Supply the certificate contact email; pass `-RootDomain` only to override `ohmydoc.eu`:
+The root-level `Deploy-OMD.ps1` builds and sends the current WAR to `root@5.189.187.252:22`, publishes `realityweb.ohmydoc.eu`, and configures Let's Encrypt through Nginx. It deploys to the dedicated `/realityweb` Tomcat context so it leaves the server's `ROOT` application in place. Defaults use `info@ohmydoc.eu` for the certificate contact; pass parameters only when overriding deployment settings:
 
 ```powershell
-./scripts/deploy-omd.ps1 -LetsEncryptEmail admin@example.cz
+./Deploy-OMD.ps1
 ```
 
 For a separate Linux Tomcat server, use:

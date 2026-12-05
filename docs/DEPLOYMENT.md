@@ -2,7 +2,9 @@
 
 ## OMD host
 
-The default deployment expects `realityweb.ohmydoc.eu` to resolve to `5.189.187.252`, SSH access on port 22 as `root`, Tomcat 10, Nginx and Certbot. `scripts/deploy-omd.ps1` checks the A record, copies the versioned WAR to the dedicated `/realityweb` context, requests/renews the Let's Encrypt certificate, configures the HTTPS reverse proxy and restarts Tomcat. It preserves any existing `ROOT.war`. The root domain defaults to `ohmydoc.eu`; pass `-LetsEncryptEmail` at deployment time. `-RootDomain`, `-SshUser` and `-SshPort` can override defaults.
+The root-level `Deploy-OMD.ps1` builds the current WAR in `C:\Temp\RealityWeb-Build` and deploys it to `realityweb.ohmydoc.eu` on `5.189.187.252`. Defaults are SSH `root:22` and Let's Encrypt contact `info@ohmydoc.eu`. Run `./Deploy-OMD.ps1` from the project root; pass parameters to override the domain, email, host or SSH settings.
+
+Deployment asks for the SSH password once to upload the WAR and once to run the server-side install. The install script is streamed over that SSH connection, not copied as a separate file. It prepares the webroot ACME challenge and retries Certbot when a renewal task is already holding Certbot's lock. Tomcat auto-deploys the atomically replaced WAR in `/var/lib/tomcat10/webapps`; normal releases do not restart Tomcat, while first-time runtime configuration triggers one restart. The script keeps a prior-WAR backup and restores it if the health check fails. The OMD application remains in its dedicated `/realityweb` context and preserves the existing `ROOT` application.
 
 ## Alternate Tomcat host
 

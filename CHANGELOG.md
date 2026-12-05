@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.2 - OMD deployment workflow
+
+- Added root-level `Deploy-OMD.ps1` to build outside OneDrive and deploy the resulting versioned WAR to `realityweb.ohmydoc.eu`.
+- Reduced OMD deployment authentication to one WAR upload and one remote install step; the second step streams the installer over SSH instead of uploading another script.
+- Let Tomcat auto-deploy regular WAR replacements without restarting the service; restart only when the RealityWeb runtime environment needs its first load.
+- Reworked Let's Encrypt setup to use the webroot challenge and retry when another Certbot task holds its lock.
+- Added health-checked rollback and updated deployment documentation.
+
 ## 0.1.1 - Foundation hardening
 
 - Fixed the Maven source/resource layout for the backend and made Windows Maven/Node use the system certificate stores during dependency retrieval.
