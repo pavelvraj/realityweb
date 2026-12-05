@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.1.8 - Reverse-proxy session cookies
+- Scope the Tomcat session cookie to the domain root so browser API requests retain the session when Nginx proxies the site root to the `/realityweb` Tomcat context.
+
 ## 0.1.7 - First-run diagnostics and version visibility
 
 - Return actionable first-run PostgreSQL, SMTP, administrator-creation, and encrypted-configuration errors while redacting submitted passwords.
