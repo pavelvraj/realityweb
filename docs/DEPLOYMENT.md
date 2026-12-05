@@ -20,6 +20,6 @@ For a remote host, `scripts/deploy-docker.ps1` builds and transfers a versioned 
 
 ## Runtime setup
 
-Keep `REALITYWEB_DATA_DIR` and `REALITYWEB_ENCRYPTION_KEY_FILE` outside the web root and repository. Grant access only to the Tomcat service identity. The first-run wizard accepts a PostgreSQL administrator login, creates a restricted application login and database when absent, and applies the schema as the application login; administrator credentials are not saved. Configure SMTP in the wizard, choose no encryption, STARTTLS, or implicit TLS, and require its test message to succeed before saving.
+Keep `REALITYWEB_DATA_DIR` and `REALITYWEB_ENCRYPTION_KEY_FILE` outside the web root and repository. Grant access only to the Tomcat service identity. The first-run wizard accepts optional PostgreSQL administrator credentials. If omitted, provision the application role and database on the server first, then the wizard connects only with the app login and applies the schema. The ignored OMD helper uses SSH root and local PostgreSQL peer authentication as the OS `postgres` account; the SSH password is never sent to the web application. Configure SMTP in the wizard, choose no encryption, STARTTLS, or implicit TLS, and require its test message to succeed before saving.
 
 Use a TLS reverse proxy for public traffic. For an initial local trial, use `scripts/initialize-runtime.ps1` to create a local data directory and a random 256-bit key with restricted Windows ACLs, then run the WAR with those environment variables.

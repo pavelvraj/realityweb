@@ -1,8 +1,8 @@
 # Changelog
 
-## 0.1.5 - First-run setup and deployment corrections
+## 0.1.6 - First-run setup without a database admin login
 
-- Let the bootstrap wizard create the restricted PostgreSQL application role, database when absent, and schema using separately entered administrator credentials that are not persisted. The database test now provisions these items before reporting success.
+- Let the bootstrap wizard optionally create the restricted PostgreSQL application role and database when administrator credentials are available. When those fields are blank, it connects with a pre-provisioned application login and creates the schema.
 - Use a separate `realityweb_app` default login so Docker's `realityweb` PostgreSQL administrator can create the application role.
 - Added SMTP None, STARTTLS, and implicit TLS settings to setup and administration; the selected mode is used for test messages and scheduled mail.
 - Reworked the setup completion review to use responsive summary cards without overlapping labels or values.

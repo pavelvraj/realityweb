@@ -45,6 +45,7 @@ Thumbs.db
 Pracovní/
 Deploy-OMD.ps1
 Provision-OMD-TLS.ps1
+Provision-OMD-PostgreSQL.ps1
 scripts/deploy-omd.ps1
 scripts/push-main.ps1
 scripts/remote/deploy-omd.sh

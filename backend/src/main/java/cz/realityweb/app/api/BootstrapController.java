@@ -55,10 +55,10 @@ public class BootstrapController {
         validateDatabase(request);
         try {
             prepareDatabase(request);
-            return Map.of("message", "Připojení je ověřené. Účet RealityWeb a databázové struktury jsou připravené.");
+            return Map.of("message", "Připojení je ověřené a databázové struktury jsou připravené.");
         } catch (Exception exception) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                    "PostgreSQL nelze připravit. Ověřte přihlašovací údaje správce a jeho oprávnění CREATEROLE, CREATEDB a právo vytvářet struktury v databázi.");
+                    "PostgreSQL nelze připravit. Použijte oba volitelné údaje PostgreSQL správce s oprávněními CREATEROLE a CREATEDB, nebo nejprve založte aplikační účet přes SSH a obě pole správce ponechte prázdná.");
         }
     }
 
@@ -114,17 +114,21 @@ public class BootstrapController {
     }
 
     private void validateDatabase(BootstrapRequest request) {
+        boolean adminUsernameProvided = request.dbAdminUsername() != null && !request.dbAdminUsername().isBlank();
+        boolean adminPasswordProvided = request.dbAdminPassword() != null && !request.dbAdminPassword().isBlank();
+        boolean invalidOptionalAdmin = adminUsernameProvided != adminPasswordProvided
+                || (adminUsernameProvided && (!validIdentifier(request.dbAdminUsername())
+                || request.dbAdminPassword().length() > 256
+                || request.dbAdminUsername().equalsIgnoreCase(request.dbUsername())));
         if (request.dbHost() == null || !request.dbHost().matches("[A-Za-z0-9.:-]{1,253}")
                 || !validIdentifier(request.dbName()) || request.dbName().equalsIgnoreCase("postgres")
                 || request.dbName().equalsIgnoreCase("template0") || request.dbName().equalsIgnoreCase("template1")
                 || !validIdentifier(request.dbUsername()) || request.dbPassword() == null || request.dbPassword().isBlank()
                 || request.dbPassword().length() > 128
-                || !validIdentifier(request.dbAdminUsername()) || request.dbAdminPassword() == null || request.dbAdminPassword().isBlank()
-                || request.dbAdminPassword().length() > 256
-                || request.dbAdminUsername().equalsIgnoreCase(request.dbUsername())
+                || invalidOptionalAdmin
                 || request.dbPort() < 1 || request.dbPort() > 65535) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                    "Vyplňte platné připojení k PostgreSQL. Správcovský a aplikační účet musí být různé.");
+                    "Vyplňte platné aplikační připojení. Volitelný PostgreSQL správce vyžaduje uživatelské jméno i heslo a musí se lišit od aplikačního účtu.");
         }
     }
 
@@ -155,6 +159,22 @@ public class BootstrapController {
     }
 
     private void prepareDatabase(BootstrapRequest request) throws Exception {
+        if (hasAdminCredentials(request)) provisionDatabaseWithAdmin(request);
+
+        DataSource appDataSource = database(request);
+        try (Connection app = appDataSource.getConnection(); Statement statement = app.createStatement()) {
+            statement.setQueryTimeout(10);
+            statement.execute("SELECT 1");
+        }
+        new ResourceDatabasePopulator(new ClassPathResource("db/schema.sql")).execute(appDataSource);
+    }
+
+    private boolean hasAdminCredentials(BootstrapRequest request) {
+        return request.dbAdminUsername() != null && !request.dbAdminUsername().isBlank()
+                && request.dbAdminPassword() != null && !request.dbAdminPassword().isBlank();
+    }
+
+    private void provisionDatabaseWithAdmin(BootstrapRequest request) throws Exception {
         String appUsername = request.dbUsername().trim();
         String databaseName = request.dbName().trim();
         boolean needsAppGrants;
@@ -189,12 +209,6 @@ public class BootstrapController {
             }
         }
 
-        DataSource appDataSource = database(request);
-        try (Connection app = appDataSource.getConnection(); Statement statement = app.createStatement()) {
-            statement.setQueryTimeout(10);
-            statement.execute("SELECT 1");
-        }
-        new ResourceDatabasePopulator(new ClassPathResource("db/schema.sql")).execute(appDataSource);
     }
 
     private boolean roleExists(Connection connection, String username) throws Exception {

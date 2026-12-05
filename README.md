@@ -76,7 +76,7 @@ Use the following form when selecting the context or Tomcat details explicitly:
 ./Deploy-Web.ps1 -ServerHost 192.0.2.10 -SshUser deploy -ContextName realityweb
 ```
 
-OMD-specific deployment and TLS helpers are local-only and excluded from Git. Generic deploys use SSH/SCP. Runtime secrets, PostgreSQL credentials, master keys and SMTP passwords are configured on the target server and are never committed. Configure public DNS before requesting a production certificate.
+OMD-specific deployment, TLS, and PostgreSQL peer-provisioning helpers are local-only and excluded from Git. On this host the PostgreSQL helper uses SSH root plus the OS `postgres` account; it creates only the restricted app role and stores its generated password in the protected Temp secret directory. The web wizard never receives the SSH root password or a PostgreSQL administrator password. Generic deploys use SSH/SCP. Runtime secrets, PostgreSQL credentials, master keys and SMTP passwords are never committed. Configure public DNS before requesting a production certificate.
 
 ## GitHub
 

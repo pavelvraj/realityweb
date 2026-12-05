@@ -47,9 +47,9 @@ const words = {
     setupTitle: "První nastavení RealityWeb", setupSub: "Nastavte správce a připojení. Údaje se uloží šifrovaně.",
     adminAccount: "Účet správce", databaseSetup: "Databáze", emailSetup: "Odesílání e-mailů", finish: "Dokončení",
     adminEmail: "Kontaktní e-mail", confirmPassword: "Potvrdit heslo", testDatabase: "Otestovat databázi",
-    dbAdminUsername: "PostgreSQL administrátor", dbAdminPassword: "Heslo administrátora PostgreSQL",
+    dbAdminUsername: "PostgreSQL administrátor (volitelné)", dbAdminPassword: "Heslo administrátora PostgreSQL (volitelné)",
     dbAppUsername: "Přihlašovací jméno RealityWeb", dbAppPassword: "Heslo databázového účtu RealityWeb",
-    dbSetupNote: "Administrátorský účet musí umět vytvářet role a databáze. Průvodce z něj vytvoří účet RealityWeb a tabulky; jeho přístupové údaje neukládá.",
+    dbSetupNote: "Přihlášení PostgreSQL správce je volitelné. Pokud ho nemáte, založte účet RealityWeb přes SSH jako root a tato dvě pole ponechte prázdná. Průvodce se pak připojí jen aplikačním účtem a vytvoří tabulky. Heslo root se do webu nezadává.",
     smtpSecurity: "Zabezpečení spojení", smtpSecurityNone: "Bez šifrování", smtpSecurityStartTls: "STARTTLS (obvykle port 587)", smtpSecurityTls: "TLS/SSL (obvykle port 465)",
     testEmail: "Odeslat zkušební e-mail", recipient: "Zkušební příjemce", encryptionNote: "Hesla DB a SMTP se ukládají šifrovaně mimo zdrojové soubory.",
     setupComplete: "Uložit konfiguraci a vytvořit správce", loginTitle: "Vítejte zpět", loginSub: "Přihlaste se do svého RealityWeb účtu.",
@@ -98,9 +98,9 @@ const words = {
     setupTitle: "First RealityWeb setup", setupSub: "Set up an administrator and connections. Credentials are encrypted at rest.",
     adminAccount: "Administrator", databaseSetup: "Database", emailSetup: "Email delivery", finish: "Finish",
     adminEmail: "Contact email", confirmPassword: "Confirm password", testDatabase: "Test database",
-    dbAdminUsername: "PostgreSQL administrator", dbAdminPassword: "PostgreSQL administrator password",
+    dbAdminUsername: "PostgreSQL administrator (optional)", dbAdminPassword: "PostgreSQL administrator password (optional)",
     dbAppUsername: "RealityWeb database username", dbAppPassword: "RealityWeb database password",
-    dbSetupNote: "The administrator account must be able to create roles and databases. The wizard creates the RealityWeb login and tables; administrator credentials are not stored.",
+    dbSetupNote: "PostgreSQL administrator credentials are optional. If you do not have them, create the RealityWeb login over SSH as root and leave these two fields empty. The wizard will then connect only as the application login and create its tables. Do not enter the SSH root password here.",
     smtpSecurity: "Connection security", smtpSecurityNone: "None", smtpSecurityStartTls: "STARTTLS (usually port 587)", smtpSecurityTls: "TLS/SSL (usually port 465)",
     testEmail: "Send test email", recipient: "Test recipient", encryptionNote: "Database and SMTP passwords are stored encrypted outside source files.",
     setupComplete: "Save configuration and create administrator", loginTitle: "Welcome back", loginSub: "Sign in to your RealityWeb account.",
@@ -260,8 +260,8 @@ function SetupWizard({ onComplete }: { onComplete: () => Promise<void> }) {
           <Field label={copy("port")} value={form.dbPort} onChange={(v) => set("dbPort", v)} />
           <Field label={copy("database")} value={form.dbName} onChange={(v) => set("dbName", v)} />
           <div className="setup-note">{copy("dbSetupNote")}</div>
-          <Field label={copy("dbAdminUsername")} value={form.dbAdminUsername} onChange={(v) => set("dbAdminUsername", v)} required autoComplete="username" />
-          <Field label={copy("dbAdminPassword")} type="password" value={form.dbAdminPassword} onChange={(v) => set("dbAdminPassword", v)} required autoComplete="current-password" />
+          <Field label={copy("dbAdminUsername")} value={form.dbAdminUsername} onChange={(v) => set("dbAdminUsername", v)} autoComplete="username" />
+          <Field label={copy("dbAdminPassword")} type="password" value={form.dbAdminPassword} onChange={(v) => set("dbAdminPassword", v)} autoComplete="current-password" />
           <Field label={copy("dbAppUsername")} value={form.dbUsername} onChange={(v) => set("dbUsername", v)} required autoComplete="off" />
           <Field label={copy("dbAppPassword")} type="password" value={form.dbPassword} onChange={(v) => set("dbPassword", v)} required autoComplete="new-password" />
           <div className="form-row-action"><button className="button button-secondary" disabled={busy} onClick={() => void request("test-database")}><Database size={16} />{copy("testDatabase")}</button></div>
@@ -277,7 +277,7 @@ function SetupWizard({ onComplete }: { onComplete: () => Promise<void> }) {
           <div className="form-row-action"><button className="button button-secondary" disabled={busy} onClick={() => void request("test-smtp")}><Mail size={16} />{copy("testEmail")}</button></div>
         </div>}
         {step === 3 && <div className="review-card setup-review-card">
-          <div className="setup-review-header"><div className="review-icon"><ShieldCheck size={22} /></div><div><h3>{copy("finish")}</h3><p>{language === "cs" ? "RealityWeb ověří SMTP, vytvoří databázový účet a tabulky a uloží účet správce." : "RealityWeb checks SMTP, creates its database login and tables, and saves the administrator account."}</p></div></div>
+          <div className="setup-review-header"><div className="review-icon"><ShieldCheck size={22} /></div><div><h3>{copy("finish")}</h3><p>{language === "cs" ? "RealityWeb ověří připojení k PostgreSQL a SMTP, připraví tabulky a uloží účet správce." : "RealityWeb checks PostgreSQL and SMTP connections, prepares the tables, and saves the administrator account."}</p></div></div>
           <div className="setup-review-grid">
             <div className="setup-review-item"><span>{copy("adminAccount")}</span><strong>{form.adminUsername}</strong></div>
             <div className="setup-review-item"><span>{copy("database")}</span><strong>{form.dbName} · {form.dbHost}:{form.dbPort}</strong></div>
