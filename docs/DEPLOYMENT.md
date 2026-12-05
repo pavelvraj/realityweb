@@ -2,7 +2,7 @@
 
 ## OMD host
 
-The default deployment expects `realityweb.<root-domain>` to resolve to `5.189.187.252`, SSH access on port 22 as `root`, Tomcat 10, Nginx and Certbot. `scripts/deploy-omd.ps1` checks the A record, copies the versioned WAR to the dedicated `/realityweb` context, requests/renews the Let's Encrypt certificate, configures the HTTPS reverse proxy and restarts Tomcat. It preserves any existing `ROOT.war`. Run it with `-RootDomain` and `-LetsEncryptEmail` after DNS has propagated. `-SshUser` and `-SshPort` can override the default connection.
+The default deployment expects `realityweb.ohmydoc.eu` to resolve to `5.189.187.252`, SSH access on port 22 as `root`, Tomcat 10, Nginx and Certbot. `scripts/deploy-omd.ps1` checks the A record, copies the versioned WAR to the dedicated `/realityweb` context, requests/renews the Let's Encrypt certificate, configures the HTTPS reverse proxy and restarts Tomcat. It preserves any existing `ROOT.war`. The root domain defaults to `ohmydoc.eu`; pass `-LetsEncryptEmail` at deployment time. `-RootDomain`, `-SshUser` and `-SshPort` can override defaults.
 
 ## Alternate Tomcat host
 

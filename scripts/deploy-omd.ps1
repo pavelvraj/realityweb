@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory)][string]$RootDomain,
+    [string]$RootDomain = 'ohmydoc.eu',
     [Parameter(Mandatory)][string]$LetsEncryptEmail,
     [string]$ServerHost = '5.189.187.252',
     [string]$SshUser = 'root',
