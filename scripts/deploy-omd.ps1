@@ -3,7 +3,8 @@ param(
     [Parameter(Mandatory)][string]$RootDomain,
     [Parameter(Mandatory)][string]$LetsEncryptEmail,
     [string]$ServerHost = '5.189.187.252',
-    [string]$SshUser = 'deploy',
+    [string]$SshUser = 'root',
+    [ValidateRange(1, 65535)][int]$SshPort = 22,
     [string]$WarPath,
     [string]$TomcatWebapps = '/var/lib/tomcat10/webapps',
     [string]$TomcatService = 'tomcat10',
@@ -40,10 +41,11 @@ $scriptFile = Join-Path $PSScriptRoot 'remote\deploy-omd.sh'
 $remoteWar = '/tmp/realityweb-' + [Guid]::NewGuid().ToString('N') + '.war'
 $remoteScript = '/tmp/realityweb-deploy-' + [Guid]::NewGuid().ToString('N') + '.sh'
 $destination = $SshUser + '@' + $ServerHost + ':' + $remoteWar
-& scp.exe $WarPath $destination
+& scp.exe -P $SshPort $WarPath $destination
 if ($LASTEXITCODE -ne 0) { throw 'SCP of WAR failed.' }
-& scp.exe $scriptFile ($SshUser + '@' + $ServerHost + ':' + $remoteScript)
+& scp.exe -P $SshPort $scriptFile ($SshUser + '@' + $ServerHost + ':' + $remoteScript)
 if ($LASTEXITCODE -ne 0) { throw 'SCP of deployment script failed.' }
-$remoteCommand = "sudo bash $remoteScript $domain $remoteWar $LetsEncryptEmail $TomcatWebapps $TomcatService"
-& ssh.exe ($SshUser + '@' + $ServerHost) $remoteCommand
+$remoteShell = if ($SshUser -eq 'root') { 'bash' } else { 'sudo bash' }
+$remoteCommand = "$remoteShell $remoteScript $domain $remoteWar $LetsEncryptEmail $TomcatWebapps $TomcatService"
+& ssh.exe -p $SshPort ($SshUser + '@' + $ServerHost) $remoteCommand
 if ($LASTEXITCODE -ne 0) { throw 'OMD server deployment failed.' }
