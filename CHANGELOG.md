@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.7 - First-run diagnostics and version visibility
+
+- Return actionable first-run PostgreSQL, SMTP, administrator-creation, and encrypted-configuration errors while redacting submitted passwords.
+- Preserve bootstrap error messages in API responses so the wizard displays the backend diagnostic instead of a generic failure.
+- Show the API-reported build version in the first-run wizard.
+- Make the isolated WAR build optionally skip test execution while still compiling the frontend and packaging the WAR.
+
 ## 0.1.6 - First-run setup without a database admin login
 
 - Let the bootstrap wizard optionally create the restricted PostgreSQL application role and database when administrator credentials are available. When those fields are blank, it connects with a pre-provisioned application login and creates the schema.

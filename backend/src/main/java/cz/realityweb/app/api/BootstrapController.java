@@ -8,6 +8,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
@@ -15,6 +16,7 @@ import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSenderImpl;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -25,7 +27,10 @@ import javax.sql.DataSource;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.sql.Statement;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.Properties;
 
@@ -58,7 +63,7 @@ public class BootstrapController {
             return Map.of("message", "Připojení je ověřené a databázové struktury jsou připravené.");
         } catch (Exception exception) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                    "PostgreSQL nelze připravit. Použijte oba volitelné údaje PostgreSQL správce s oprávněními CREATEROLE a CREATEDB, nebo nejprve založte aplikační účet přes SSH a obě pole správce ponechte prázdná.");
+                    "PostgreSQL nelze připravit. Detail: " + diagnosticDetails(exception, request), exception);
         }
     }
 
@@ -66,7 +71,12 @@ public class BootstrapController {
     public Map<String, String> testSmtp(@RequestBody BootstrapRequest request) {
         ensureNotConfigured();
         validateSmtp(request);
-        sendTestMessage(request);
+        try {
+            sendTestMessage(request);
+        } catch (Exception exception) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Testovací e-mail se nepodařilo odeslat. Detail: " + diagnosticDetails(exception, request), exception);
+        }
         return Map.of("message", "Zkušební e-mail byl úspěšně odeslán.");
     }
 
@@ -75,24 +85,39 @@ public class BootstrapController {
         ensureNotConfigured();
         validateRequest(request);
         RuntimeConfiguration configuration = configuration(request);
+        String phase = "přípravy databáze a jejích tabulek";
         try {
             prepareDatabase(request);
+            phase = "odeslání zkušebního e-mailu přes SMTP";
             sendTestMessage(request);
+            phase = "vytvoření účtu správce v PostgreSQL";
             JdbcTemplate jdbc = new JdbcTemplate(database(request));
             String passwordHash = new BCryptPasswordEncoder(12).encode(request.adminPassword());
             jdbc.update("INSERT INTO rw_users(username,email,password_hash,role,language) VALUES (?,?,?,'ADMIN','cs')",
                     request.adminUsername().trim(), request.adminEmail().trim(), passwordHash);
+            phase = "uložení šifrované konfigurace RealityWeb";
             try {
                 vault.write(configuration);
             } catch (RuntimeException exception) {
-                jdbc.update("DELETE FROM rw_users WHERE username = ?", request.adminUsername().trim());
+                try {
+                    jdbc.update("DELETE FROM rw_users WHERE username = ?", request.adminUsername().trim());
+                } catch (RuntimeException rollbackException) {
+                    exception.addSuppressed(rollbackException);
+                }
                 throw exception;
             }
             return Map.of("message", "Konfigurace byla uložena a účet správce vytvořen.");
         } catch (Exception exception) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                    "První nastavení se nepodařilo dokončit. Ověřte PostgreSQL, SMTP a runtime šifrovací klíč.");
+                    "První nastavení selhalo během " + phase + ". Detail: " + diagnosticDetails(exception, request), exception);
         }
+    }
+
+    @ExceptionHandler(ResponseStatusException.class)
+    public ResponseEntity<Map<String, String>> handleBootstrapError(ResponseStatusException exception) {
+        String message = exception.getReason();
+        if (message == null || message.isBlank()) message = "Požadavek při prvním nastavení se nezdařil.";
+        return ResponseEntity.status(exception.getStatusCode()).body(Map.of("message", message));
     }
 
     private void ensureNotConfigured() {
@@ -274,27 +299,47 @@ public class BootstrapController {
         return dataSource;
     }
 
-    private void sendTestMessage(BootstrapRequest request) {
-        try {
-            JavaMailSenderImpl sender = new JavaMailSenderImpl();
-            sender.setHost(request.smtpHost().trim());
-            sender.setPort(request.smtpPort());
-            sender.setUsername(blankToEmpty(request.smtpUsername()));
-            sender.setPassword(blankToEmpty(request.smtpPassword()));
-            Properties properties = sender.getJavaMailProperties();
-            properties.put("mail.smtp.auth", !sender.getUsername().isBlank());
-            SmtpSecurity.apply(properties, request.smtpSecurity());
-            setMailTimeouts(properties);
-            SimpleMailMessage message = new SimpleMailMessage();
-            message.setFrom(request.smtpFrom().trim());
-            message.setTo(request.testRecipient().trim());
-            message.setSubject("RealityWeb – test e-mailového připojení");
-            message.setText("Testovací zpráva potvrzuje, že RealityWeb může odesílat e-mailová upozornění.");
-            sender.send(message);
-        } catch (Exception exception) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                    "Testovací e-mail se nepodařilo odeslat. Zkontrolujte SMTP údaje, režim TLS/STARTTLS a příjemce.");
+    private void sendTestMessage(BootstrapRequest request) throws Exception {
+        JavaMailSenderImpl sender = new JavaMailSenderImpl();
+        sender.setHost(request.smtpHost().trim());
+        sender.setPort(request.smtpPort());
+        sender.setUsername(blankToEmpty(request.smtpUsername()));
+        sender.setPassword(blankToEmpty(request.smtpPassword()));
+        Properties properties = sender.getJavaMailProperties();
+        properties.put("mail.smtp.auth", !sender.getUsername().isBlank());
+        SmtpSecurity.apply(properties, request.smtpSecurity());
+        setMailTimeouts(properties);
+        SimpleMailMessage message = new SimpleMailMessage();
+        message.setFrom(request.smtpFrom().trim());
+        message.setTo(request.testRecipient().trim());
+        message.setSubject("RealityWeb – test e-mailového připojení");
+        message.setText("Testovací zpráva potvrzuje, že RealityWeb může odesílat e-mailová upozornění.");
+        sender.send(message);
+    }
+
+    private String diagnosticDetails(Throwable failure, BootstrapRequest request) {
+        List<String> details = new ArrayList<>();
+        Throwable current = failure;
+        int depth = 0;
+        while (current != null && depth++ < 6) {
+            if (!(current instanceof ResponseStatusException)) {
+                String type = current.getClass().getSimpleName();
+                String message = current.getMessage();
+                if (current instanceof SQLException sqlException && sqlException.getSQLState() != null) {
+                    type += " [SQLSTATE " + sqlException.getSQLState() + "]";
+                }
+                String detail = type + (message == null || message.isBlank() ? "" : ": " + message);
+                detail = detail.replaceAll("[\\r\\n\\t]+", " ").replaceAll("\\s{2,}", " ").trim();
+                if (!detail.isBlank() && !details.contains(detail)) details.add(detail);
+            }
+            current = current.getCause();
         }
+        String result = details.isEmpty() ? failure.getClass().getSimpleName() : String.join(" -> ", details);
+        String[] secrets = { request.adminPassword(), request.dbAdminPassword(), request.dbPassword(), request.smtpPassword() };
+        for (String secret : secrets) {
+            if (secret != null && !secret.isEmpty()) result = result.replace(secret, "[skryté]");
+        }
+        return result.length() <= 1200 ? result : result.substring(0, 1197) + "...";
     }
 
     private void setMailTimeouts(Properties properties) {

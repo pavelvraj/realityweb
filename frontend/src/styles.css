@@ -273,6 +273,7 @@ td strong { color: #30433a; font-size: 11px; }
 .setup-aside { position: relative; display: flex; flex-direction: column; min-height: 100vh; padding: 32px clamp(28px,5vw,70px); color: #f2f6f1; background: var(--green-900); overflow: hidden; }
 .setup-aside::after { position: absolute; right: -120px; bottom: 4%; width: 390px; height: 390px; border: 1px solid rgba(255,255,255,.08); border-radius: 50%; box-shadow: 0 0 0 36px rgba(255,255,255,.025),0 0 0 72px rgba(255,255,255,.02); content: ""; }
 .setup-brand { display: flex; align-items: center; gap: 10px; font-family: "Aptos Display", "Segoe UI", sans-serif; font-size: 15px; }
+.setup-version { margin-left: auto; padding: 5px 8px; border: 1px solid rgba(255,255,255,.2); border-radius: 999px; color: #d1dfd6; font: 10px "Aptos", "Segoe UI", sans-serif; white-space: nowrap; }
 .setup-aside-copy { position: relative; z-index: 1; max-width: 420px; margin-top: clamp(65px,14vh,155px); }
 .setup-aside-copy .eyebrow { color: #b2c9bc; }
 .setup-aside-copy h1 { max-width: 380px; margin: 0 0 13px; color: #f8fbf8; font-size: clamp(26px,3vw,39px); line-height: 1.15; letter-spacing: -1.3px; }

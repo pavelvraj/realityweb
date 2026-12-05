@@ -188,7 +188,7 @@ function App() {
 
   if (busy) return <div className="loading-screen"><div className="loading-mark"><Home size={21} /></div><span>{t("cs", "loading")}</span></div>;
   if (error && !bootstrap) return <ErrorScreen error={error} />;
-  if (!bootstrap?.configured) return <SetupWizard onComplete={refreshBootstrap} />;
+  if (!bootstrap?.configured) return <SetupWizard version={bootstrap?.version || "unknown"} onComplete={refreshBootstrap} />;
   if (!session) return <Login onLogin={login} error={error} />;
   return <Workspace session={session} onSession={setSession} onSignOut={signOut} />;
 }
@@ -199,7 +199,7 @@ function ErrorScreen({ error }: { error: string }) {
   return <main className="center-screen"><div className="setup-card"><div className="brand-mark-large"><Home /></div><h1>RealityWeb</h1><p className="inline-error">{error}</p><p className="muted">Zkontrolujte, že běží server aplikace.</p><button className="button button-primary" onClick={() => window.location.reload()}>Obnovit stránku</button></div></main>;
 }
 
-function SetupWizard({ onComplete }: { onComplete: () => Promise<void> }) {
+function SetupWizard({ version, onComplete }: { version: string; onComplete: () => Promise<void> }) {
   const [language, setLanguage] = useState<Language>("cs");
   const [step, setStep] = useState(0);
   const [form, setForm] = useState({
@@ -235,7 +235,7 @@ function SetupWizard({ onComplete }: { onComplete: () => Promise<void> }) {
 
   return <main className="setup-layout">
     <aside className="setup-aside">
-      <div className="setup-brand"><span className="brand-mark"><Home size={19} /></span><strong>RealityWeb</strong></div>
+      <div className="setup-brand"><span className="brand-mark"><Home size={19} /></span><strong>RealityWeb</strong><small className="setup-version">{copy("version")} {version}</small></div>
       <div className="setup-aside-copy"><span className="eyebrow">REALITNÍ PŘEHLED</span><h1>Všechny nabídky. Jedno místo.</h1><p>Začněte propojením bezpečného úložiště, správcovského účtu a e-mailu.</p></div>
       <div className="setup-steps">
         {(["adminAccount", "databaseSetup", "emailSetup", "finish"] as const).map((key, index) =>

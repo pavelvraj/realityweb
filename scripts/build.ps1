@@ -1,5 +1,8 @@
 [CmdletBinding()]
-param([string]$BuildDirectory = 'C:\Temp\RealityWeb-Build')
+param(
+    [string]$BuildDirectory = 'C:\Temp\RealityWeb-Build',
+    [switch]$SkipTests
+)
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'Build.Common.ps1')
@@ -34,8 +37,12 @@ Invoke-RealityWebNpmInstall -FrontendPath (Join-Path $workspace 'frontend')
 $frontendPath = Join-Path $workspace 'frontend'
 Push-Location $frontendPath
 try {
-    & npm test
-    if ($LASTEXITCODE -ne 0) { throw 'Frontend tests failed.' }
+    if (-not $SkipTests) {
+        & npm test
+        if ($LASTEXITCODE -ne 0) { throw 'Frontend tests failed.' }
+    } else {
+        Write-Host 'Frontend tests were skipped by request.'
+    }
     & npm run build
     if ($LASTEXITCODE -ne 0) { throw 'Frontend production build failed.' }
 }
@@ -46,7 +53,9 @@ if (Test-Path -LiteralPath $staticPath) { Get-ChildItem -LiteralPath $staticPath
 New-Item -ItemType Directory -Force -Path $staticPath | Out-Null
 Copy-Item -Path (Join-Path $frontendPath 'dist\*') -Destination $staticPath -Recurse -Force
 
-Invoke-RealityWebMaven -Workspace $workspace -Revision $version -Goals @('clean', 'verify')
+$mavenGoals = @('clean', 'verify')
+if ($SkipTests) { $mavenGoals = @('-DskipTests') + $mavenGoals }
+Invoke-RealityWebMaven -Workspace $workspace -Revision $version -Goals $mavenGoals
 
 $warSource = Join-Path $workspace 'target\realityweb.war'
 $warPath = Join-Path $artifacts ("realityweb-" + $version + '.war')

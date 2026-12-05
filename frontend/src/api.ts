@@ -82,7 +82,9 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   }
   if (typeof body.csrfToken === "string") csrfToken = body.csrfToken;
   if (!response.ok) {
-    const message = typeof body.message === "string" ? body.message : "Požadavek se nepodařilo dokončit.";
+    const message = typeof body.message === "string" ? body.message
+      : typeof body.detail === "string" ? body.detail
+      : "Požadavek se nepodařilo dokončit.";
     throw new Error(message);
   }
   return body as T;
