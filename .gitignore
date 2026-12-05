@@ -1,0 +1,45 @@
+.vs/
+
+# Maven
+backend/target/
+**/target/
+
+# Local runtime data
+backend/data/
+data/
+runtime/
+secrets/
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*.p12
+*.pfx
+
+# Node.js / Vite
+frontend/node_modules/
+frontend/dist/
+frontend/tsconfig.tsbuildinfo
+frontend/.vite/
+
+# Vygenerovaný frontend pro WAR
+backend/src/main/resources/static/*
+!backend/src/main/resources/static/.gitkeep
+
+# Buildovací artefakty
+build-artifacts/
+*.war
+*.log
+
+# Logs and OS files
+*.log
+Thumbs.db
+.DS_Store
+
+# Dočasné soubory
+*.tmp
+*.log
+
+# Local work
+Pracovní/

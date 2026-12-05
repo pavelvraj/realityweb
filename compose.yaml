@@ -1,0 +1,51 @@
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: realityweb
+      POSTGRES_USER: realityweb
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+    secrets:
+      - postgres_password
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U realityweb -d realityweb"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  app:
+    image: realityweb:${REALITYWEB_VERSION:?Build an image with scripts/docker-build.ps1 first}
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      REALITYWEB_DATA_DIR: /var/lib/realityweb
+      REALITYWEB_ENCRYPTION_KEY_FILE: /run/secrets/realityweb_key
+      REALITYWEB_COOKIE_SECURE: ${REALITYWEB_COOKIE_SECURE:-false}
+    ports:
+      - "${REALITYWEB_HTTP_BIND:-127.0.0.1}:${REALITYWEB_HTTP_PORT:-8080}:8080"
+    secrets:
+      - realityweb_key
+    volumes:
+      - runtime-data:/var/lib/realityweb
+    healthcheck:
+      test: ["CMD-SHELL", "curl --fail --silent http://127.0.0.1:8080/realityweb/api/public/bootstrap/status >/dev/null"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+
+volumes:
+  postgres-data:
+  runtime-data:
+
+secrets:
+  postgres_password:
+    file: ${REALITYWEB_POSTGRES_PASSWORD_FILE:?Run scripts/docker-init.ps1 to prepare runtime secrets}
+  realityweb_key:
+    file: ${REALITYWEB_KEY_FILE:?Run scripts/docker-init.ps1 to prepare runtime secrets}
