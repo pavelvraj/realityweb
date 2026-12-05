@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.5 - First-run setup and deployment corrections
+
+- Let the bootstrap wizard create the restricted PostgreSQL application role, database when absent, and schema using separately entered administrator credentials that are not persisted. The database test now provisions these items before reporting success.
+- Use a separate `realityweb_app` default login so Docker's `realityweb` PostgreSQL administrator can create the application role.
+- Added SMTP None, STARTTLS, and implicit TLS settings to setup and administration; the selected mode is used for test messages and scheduled mail.
+- Reworked the setup completion review to use responsive summary cards without overlapping labels or values.
+- Made both Tomcat deploy scripts rely on WAR auto-deployment without stopping or restarting Tomcat.
+- Added generic root-level `Deploy-Web.ps1` for uploading a previously built, version-matched WAR; it leaves DNS, Nginx, and Certbot settings alone.
+- Kept OMD host defaults in ignored local scripts so the shared GitHub source does not contain server-specific deploy helpers.
+
 ## 0.1.2 - OMD deployment workflow
 
 - Added root-level `Deploy-OMD.ps1` to build outside OneDrive and deploy the resulting versioned WAR to `realityweb.ohmydoc.eu`.

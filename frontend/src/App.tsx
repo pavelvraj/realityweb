@@ -47,13 +47,17 @@ const words = {
     setupTitle: "První nastavení RealityWeb", setupSub: "Nastavte správce a připojení. Údaje se uloží šifrovaně.",
     adminAccount: "Účet správce", databaseSetup: "Databáze", emailSetup: "Odesílání e-mailů", finish: "Dokončení",
     adminEmail: "Kontaktní e-mail", confirmPassword: "Potvrdit heslo", testDatabase: "Otestovat databázi",
+    dbAdminUsername: "PostgreSQL administrátor", dbAdminPassword: "Heslo administrátora PostgreSQL",
+    dbAppUsername: "Přihlašovací jméno RealityWeb", dbAppPassword: "Heslo databázového účtu RealityWeb",
+    dbSetupNote: "Administrátorský účet musí umět vytvářet role a databáze. Průvodce z něj vytvoří účet RealityWeb a tabulky; jeho přístupové údaje neukládá.",
+    smtpSecurity: "Zabezpečení spojení", smtpSecurityNone: "Bez šifrování", smtpSecurityStartTls: "STARTTLS (obvykle port 587)", smtpSecurityTls: "TLS/SSL (obvykle port 465)",
     testEmail: "Odeslat zkušební e-mail", recipient: "Zkušební příjemce", encryptionNote: "Hesla DB a SMTP se ukládají šifrovaně mimo zdrojové soubory.",
     setupComplete: "Uložit konfiguraci a vytvořit správce", loginTitle: "Vítejte zpět", loginSub: "Přihlaste se do svého RealityWeb účtu.",
     login: "Přihlásit se", authenticator: "Kód z Authenticatoru", mfaHelp: "Zadejte šestimístný kód z ověřovací aplikace.",
     showPassword: "Zobrazit heslo", hidePassword: "Skrýt heslo", loading: "Načítám…", continue: "Pokračovat",
     wizard: "Průvodce", selector: "CSS selektor", cardSelector: "Selektor karty nabídky", titleSelector: "Selektor názvu",
     priceSelector: "Selektor ceny", linkSelector: "Selektor odkazu", preview: "Náhled extrakce",
-    notConfigured: "Není nakonfigurováno", databaseOk: "Databáze je dostupná", messageSent: "Zkušební zpráva byla odeslána.",
+    notConfigured: "Není nakonfigurováno", databaseOk: "Připojení, databázový účet i struktury jsou připravené.", messageSent: "Zkušební zpráva byla odeslána.",
     statusRunning: "Probíhá", statusDone: "Dokončeno", statusFailed: "Chyba", statusPartial: "Částečně",
     crawlerNote: "RealityWeb respektuje robots.txt a limity zdrojového webu. Při blokaci se stahování zastaví.",
     version: "Verze", searchPlaceholder: "Hledejte podle názvu, adresy nebo zdroje",
@@ -94,13 +98,17 @@ const words = {
     setupTitle: "First RealityWeb setup", setupSub: "Set up an administrator and connections. Credentials are encrypted at rest.",
     adminAccount: "Administrator", databaseSetup: "Database", emailSetup: "Email delivery", finish: "Finish",
     adminEmail: "Contact email", confirmPassword: "Confirm password", testDatabase: "Test database",
+    dbAdminUsername: "PostgreSQL administrator", dbAdminPassword: "PostgreSQL administrator password",
+    dbAppUsername: "RealityWeb database username", dbAppPassword: "RealityWeb database password",
+    dbSetupNote: "The administrator account must be able to create roles and databases. The wizard creates the RealityWeb login and tables; administrator credentials are not stored.",
+    smtpSecurity: "Connection security", smtpSecurityNone: "None", smtpSecurityStartTls: "STARTTLS (usually port 587)", smtpSecurityTls: "TLS/SSL (usually port 465)",
     testEmail: "Send test email", recipient: "Test recipient", encryptionNote: "Database and SMTP passwords are stored encrypted outside source files.",
     setupComplete: "Save configuration and create administrator", loginTitle: "Welcome back", loginSub: "Sign in to your RealityWeb account.",
     login: "Sign in", authenticator: "Authenticator code", mfaHelp: "Enter the six-digit code from your authenticator.",
     showPassword: "Show password", hidePassword: "Hide password", loading: "Loading…", continue: "Continue",
     wizard: "Wizard", selector: "CSS selector", cardSelector: "Listing card selector", titleSelector: "Title selector",
     priceSelector: "Price selector", linkSelector: "Link selector", preview: "Preview extraction",
-    notConfigured: "Not configured", databaseOk: "Database connection is available", messageSent: "Test message was sent.",
+    notConfigured: "Not configured", databaseOk: "Database connection, login and schema are ready.", messageSent: "Test message was sent.",
     statusRunning: "Running", statusDone: "Completed", statusFailed: "Failed", statusPartial: "Partial",
     crawlerNote: "RealityWeb respects robots.txt and source site limits. Collection stops when access is blocked.",
     version: "Version", searchPlaceholder: "Search by title, address or source",
@@ -196,8 +204,9 @@ function SetupWizard({ onComplete }: { onComplete: () => Promise<void> }) {
   const [step, setStep] = useState(0);
   const [form, setForm] = useState({
     adminUsername: "admin", adminEmail: "", adminPassword: "", passwordConfirm: "",
-    dbHost: "localhost", dbPort: "5432", dbName: "realityweb", dbUsername: "realityweb", dbPassword: "",
-    smtpHost: "", smtpPort: "587", smtpUsername: "", smtpPassword: "", smtpFrom: "", testRecipient: "",
+    dbHost: "localhost", dbPort: "5432", dbName: "realityweb", dbAdminUsername: "", dbAdminPassword: "",
+    dbUsername: "realityweb_app", dbPassword: "", smtpHost: "", smtpPort: "587", smtpSecurity: "STARTTLS",
+    smtpUsername: "", smtpPassword: "", smtpFrom: "", testRecipient: "",
   });
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
@@ -250,24 +259,32 @@ function SetupWizard({ onComplete }: { onComplete: () => Promise<void> }) {
           <Field label={copy("host")} value={form.dbHost} onChange={(v) => set("dbHost", v)} />
           <Field label={copy("port")} value={form.dbPort} onChange={(v) => set("dbPort", v)} />
           <Field label={copy("database")} value={form.dbName} onChange={(v) => set("dbName", v)} />
-          <Field label={copy("username")} value={form.dbUsername} onChange={(v) => set("dbUsername", v)} />
-          <Field label={copy("password")} type="password" value={form.dbPassword} onChange={(v) => set("dbPassword", v)} />
+          <div className="setup-note">{copy("dbSetupNote")}</div>
+          <Field label={copy("dbAdminUsername")} value={form.dbAdminUsername} onChange={(v) => set("dbAdminUsername", v)} required autoComplete="username" />
+          <Field label={copy("dbAdminPassword")} type="password" value={form.dbAdminPassword} onChange={(v) => set("dbAdminPassword", v)} required autoComplete="current-password" />
+          <Field label={copy("dbAppUsername")} value={form.dbUsername} onChange={(v) => set("dbUsername", v)} required autoComplete="off" />
+          <Field label={copy("dbAppPassword")} type="password" value={form.dbPassword} onChange={(v) => set("dbPassword", v)} required autoComplete="new-password" />
           <div className="form-row-action"><button className="button button-secondary" disabled={busy} onClick={() => void request("test-database")}><Database size={16} />{copy("testDatabase")}</button></div>
         </div>}
         {step === 2 && <div className="form-grid">
           <Field label={copy("host")} value={form.smtpHost} onChange={(v) => set("smtpHost", v)} />
           <Field label={copy("port")} value={form.smtpPort} onChange={(v) => set("smtpPort", v)} />
+          <label className="field"><span>{copy("smtpSecurity")}</span><select value={form.smtpSecurity} onChange={(event) => set("smtpSecurity", event.target.value)}><option value="NONE">{copy("smtpSecurityNone")}</option><option value="STARTTLS">{copy("smtpSecurityStartTls")}</option><option value="TLS">{copy("smtpSecurityTls")}</option></select></label>
           <Field label={copy("username")} value={form.smtpUsername} onChange={(v) => set("smtpUsername", v)} />
           <Field label={copy("password")} type="password" value={form.smtpPassword} onChange={(v) => set("smtpPassword", v)} />
           <Field label={copy("sender")} type="email" value={form.smtpFrom} onChange={(v) => set("smtpFrom", v)} />
           <Field label={copy("recipient")} type="email" value={form.testRecipient} onChange={(v) => set("testRecipient", v)} />
           <div className="form-row-action"><button className="button button-secondary" disabled={busy} onClick={() => void request("test-smtp")}><Mail size={16} />{copy("testEmail")}</button></div>
         </div>}
-        {step === 3 && <div className="review-card">
-          <div className="review-icon"><ShieldCheck size={22} /></div><div><h3>{copy("finish")}</h3><p>RealityWeb ověří e-mailové připojení, vytvoří databázové tabulky a uloží účet správce.</p></div>
-          <div className="review-line"><span>{copy("username")}</span><strong>{form.adminUsername}</strong></div>
-          <div className="review-line"><span>{copy("database")}</span><strong>{form.dbName} · {form.dbHost}</strong></div>
-          <div className="review-line"><span>{copy("smtp")}</span><strong>{form.smtpHost || "—"}</strong></div>
+        {step === 3 && <div className="review-card setup-review-card">
+          <div className="setup-review-header"><div className="review-icon"><ShieldCheck size={22} /></div><div><h3>{copy("finish")}</h3><p>{language === "cs" ? "RealityWeb ověří SMTP, vytvoří databázový účet a tabulky a uloží účet správce." : "RealityWeb checks SMTP, creates its database login and tables, and saves the administrator account."}</p></div></div>
+          <div className="setup-review-grid">
+            <div className="setup-review-item"><span>{copy("adminAccount")}</span><strong>{form.adminUsername}</strong></div>
+            <div className="setup-review-item"><span>{copy("database")}</span><strong>{form.dbName} · {form.dbHost}:{form.dbPort}</strong></div>
+            <div className="setup-review-item"><span>{copy("dbAppUsername")}</span><strong>{form.dbUsername}</strong></div>
+            <div className="setup-review-item"><span>{copy("smtp")}</span><strong>{form.smtpHost || "—"}:{form.smtpPort}</strong></div>
+            <div className="setup-review-item"><span>{copy("smtpSecurity")}</span><strong>{form.smtpSecurity}</strong></div>
+          </div>
         </div>}
         {message && <div className="form-success"><Check size={16} />{message}</div>}
         {error && <div className="form-error"><CircleHelp size={16} />{error}</div>}
@@ -554,7 +571,7 @@ function SettingsPanel({ language }: { language: Language }) {
       <div className="settings-card-actions"><button className="button button-secondary" onClick={() => void save("database")}>{copy("saveSettings")}</button><button className="button button-quiet" onClick={() => void api("admin/settings/test-database", { method: "POST", body: "{}" }).then(() => setMessage(copy("databaseOk"))).catch((e) => setMessage(e.message))}>{copy("test")}</button></div>
     </section>
     <section className="settings-card"><div className="settings-card-title"><span className="settings-icon amber"><Mail size={18} /></span><div><h3>{copy("smtp")}</h3><p>Bezpečné odesílání uživatelských nabídek.</p></div></div>
-      <div className="form-grid compact-grid"><Field label={copy("host")} value={settings.smtpHost || ""} onChange={(v) => update("smtpHost", v)} compact /><Field label={copy("port")} value={settings.smtpPort || ""} onChange={(v) => update("smtpPort", v)} compact /><Field label={copy("username")} value={settings.smtpUsername || ""} onChange={(v) => update("smtpUsername", v)} compact /><Field label={copy("sender")} value={settings.smtpFrom || ""} onChange={(v) => update("smtpFrom", v)} compact /><div className="protected-field"><KeyRound size={15} /><span>{copy("protectedValue")}</span><button type="button" className="button button-quiet button-small" onClick={() => setChangeSmtpPassword(!changeSmtpPassword)}>{language === "cs" ? "Změnit" : "Change"}</button></div>{changeSmtpPassword && <Field label={copy("password")} type="password" value={settings.smtpPassword || ""} onChange={(v) => update("smtpPassword", v)} compact />}</div>
+      <div className="form-grid compact-grid"><Field label={copy("host")} value={settings.smtpHost || ""} onChange={(v) => update("smtpHost", v)} compact /><Field label={copy("port")} value={settings.smtpPort || ""} onChange={(v) => update("smtpPort", v)} compact /><label className="field field-compact"><span>{copy("smtpSecurity")}</span><select value={settings.smtpSecurity || "STARTTLS"} onChange={(event) => update("smtpSecurity", event.target.value)}><option value="NONE">{copy("smtpSecurityNone")}</option><option value="STARTTLS">{copy("smtpSecurityStartTls")}</option><option value="TLS">{copy("smtpSecurityTls")}</option></select></label><Field label={copy("username")} value={settings.smtpUsername || ""} onChange={(v) => update("smtpUsername", v)} compact /><Field label={copy("sender")} value={settings.smtpFrom || ""} onChange={(v) => update("smtpFrom", v)} compact /><div className="protected-field"><KeyRound size={15} /><span>{copy("protectedValue")}</span><button type="button" className="button button-quiet button-small" onClick={() => setChangeSmtpPassword(!changeSmtpPassword)}>{language === "cs" ? "Změnit" : "Change"}</button></div>{changeSmtpPassword && <Field label={copy("password")} type="password" value={settings.smtpPassword || ""} onChange={(v) => update("smtpPassword", v)} compact />}</div>
       <div className="settings-card-actions"><button className="button button-secondary" onClick={() => void save("smtp")}>{copy("saveSettings")}</button><button className="button button-quiet" onClick={() => void api("admin/settings/test-smtp", { method: "POST", body: "{}" }).then(() => setMessage(copy("messageSent"))).catch((e) => setMessage(e.message))}>{copy("test")}</button></div>
     </section>
     {message && <div className="form-success wide-message"><Check size={16} />{message}</div>}

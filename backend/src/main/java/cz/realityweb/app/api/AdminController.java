@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import cz.realityweb.app.auth.AuthUser;
 import cz.realityweb.app.config.RuntimeConfiguration;
 import cz.realityweb.app.config.RuntimeConfigurationVault;
+import cz.realityweb.app.config.SmtpSecurity;
 import cz.realityweb.app.jobs.CrawlerService;
 import cz.realityweb.app.jobs.CrawlerService.ExtractionSelectors;
 import org.springframework.http.HttpStatus;
@@ -243,6 +244,7 @@ public class AdminController {
         result.put("dbUsername", config.dbUsername());
         result.put("smtpHost", config.smtpHost());
         result.put("smtpPort", String.valueOf(config.smtpPort()));
+        result.put("smtpSecurity", config.smtpSecurity());
         result.put("smtpUsername", config.smtpUsername());
         result.put("smtpFrom", config.smtpFrom());
         result.put("dbPassword", "");
@@ -257,7 +259,7 @@ public class AdminController {
                 value(values, "dbHost", current.dbHost()), integer(values, "dbPort", current.dbPort()),
                 value(values, "dbName", current.dbName()), value(values, "dbUsername", current.dbUsername()),
                 secret(values, "dbPassword", current.dbPassword()), current.smtpHost(), current.smtpPort(),
-                current.smtpUsername(), current.smtpPassword(), current.smtpFrom(), current.adminContactEmail());
+                current.smtpSecurity(), current.smtpUsername(), current.smtpPassword(), current.smtpFrom(), current.adminContactEmail());
         validateSavedDatabase(next);
         DataSource test = dataSource(next);
         try (var connection = test.getConnection(); var statement = connection.createStatement()) {
@@ -274,9 +276,11 @@ public class AdminController {
         RuntimeConfiguration current = vault.read().orElseThrow();
         RuntimeConfiguration next = new RuntimeConfiguration(current.dbHost(), current.dbPort(), current.dbName(),
                 current.dbUsername(), current.dbPassword(), value(values, "smtpHost", current.smtpHost()),
-                integer(values, "smtpPort", current.smtpPort()), value(values, "smtpUsername", current.smtpUsername()),
+                integer(values, "smtpPort", current.smtpPort()), value(values, "smtpSecurity", current.smtpSecurity()),
+                value(values, "smtpUsername", current.smtpUsername()),
                 secret(values, "smtpPassword", current.smtpPassword()), value(values, "smtpFrom", current.smtpFrom()),
                 current.adminContactEmail());
+        validateSavedSmtp(next);
         vault.write(next);
         return Map.of("message", "SMTP nastavení bylo uloženo.");
     }
@@ -307,9 +311,10 @@ public class AdminController {
             sender.setUsername(config.smtpUsername());
             sender.setPassword(config.smtpPassword());
             sender.getJavaMailProperties().put("mail.smtp.auth", !config.smtpUsername().isBlank());
-            sender.getJavaMailProperties().put("mail.smtp.starttls.enable", config.smtpPort() != 465);
-            sender.getJavaMailProperties().put("mail.smtp.ssl.enable", config.smtpPort() == 465);
+            SmtpSecurity.apply(sender.getJavaMailProperties(), config.smtpSecurity());
             sender.getJavaMailProperties().put("mail.smtp.connectiontimeout", "10000");
+            sender.getJavaMailProperties().put("mail.smtp.timeout", "10000");
+            sender.getJavaMailProperties().put("mail.smtp.writetimeout", "10000");
             SimpleMailMessage message = new SimpleMailMessage();
             message.setFrom(config.smtpFrom());
             message.setTo(config.adminContactEmail());
@@ -334,6 +339,15 @@ public class AdminController {
         if (!config.dbHost().matches("[A-Za-z0-9.:-]{1,253}") || !config.dbName().matches("[A-Za-z0-9_]{1,63}")
                 || config.dbPort() < 1 || config.dbPort() > 65535) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Databázové údaje nejsou platné.");
+        }
+    }
+
+    private void validateSavedSmtp(RuntimeConfiguration config) {
+        if (config.smtpHost() == null || !config.smtpHost().matches("[A-Za-z0-9.-]{1,253}")
+                || config.smtpPort() < 1 || config.smtpPort() > 65535
+                || !SmtpSecurity.isValid(config.smtpSecurity())
+                || config.smtpFrom() == null || !config.smtpFrom().matches("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$")) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "SMTP údaje nebo režim zabezpečení nejsou platné.");
         }
     }
 

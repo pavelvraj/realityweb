@@ -3,6 +3,7 @@ package cz.realityweb.app.api;
 import cz.realityweb.app.auth.CsrfTokenService;
 import cz.realityweb.app.config.RuntimeConfiguration;
 import cz.realityweb.app.config.RuntimeConfigurationVault;
+import cz.realityweb.app.config.SmtpSecurity;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.ClassPathResource;
@@ -21,6 +22,10 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
 import javax.sql.DataSource;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.Statement;
 import java.util.Map;
 import java.util.Properties;
 
@@ -48,13 +53,12 @@ public class BootstrapController {
     public Map<String, String> testDatabase(@RequestBody BootstrapRequest request) {
         ensureNotConfigured();
         validateDatabase(request);
-        try (var connection = database(request).getConnection(); var statement = connection.createStatement()) {
-            statement.setQueryTimeout(10);
-            statement.execute("SELECT 1");
-            return Map.of("message", "Databázové připojení je dostupné.");
+        try {
+            prepareDatabase(request);
+            return Map.of("message", "Připojení je ověřené. Účet RealityWeb a databázové struktury jsou připravené.");
         } catch (Exception exception) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                    "Databázi se nepodařilo připojit. Zkontrolujte server, port, databázi a oprávnění.");
+                    "PostgreSQL nelze připravit. Ověřte přihlašovací údaje správce a jeho oprávnění CREATEROLE, CREATEDB a právo vytvářet struktury v databázi.");
         }
     }
 
@@ -71,11 +75,10 @@ public class BootstrapController {
         ensureNotConfigured();
         validateRequest(request);
         RuntimeConfiguration configuration = configuration(request);
-        DataSource dataSource = database(request);
-        JdbcTemplate jdbc = new JdbcTemplate(dataSource);
         try {
+            prepareDatabase(request);
             sendTestMessage(request);
-            new ResourceDatabasePopulator(new ClassPathResource("db/schema.sql")).execute(dataSource);
+            JdbcTemplate jdbc = new JdbcTemplate(database(request));
             String passwordHash = new BCryptPasswordEncoder(12).encode(request.adminPassword());
             jdbc.update("INSERT INTO rw_users(username,email,password_hash,role,language) VALUES (?,?,?,'ADMIN','cs')",
                     request.adminUsername().trim(), request.adminEmail().trim(), passwordHash);
@@ -88,7 +91,7 @@ public class BootstrapController {
             return Map.of("message", "Konfigurace byla uložena a účet správce vytvořen.");
         } catch (Exception exception) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                    "První nastavení se nepodařilo dokončit. Ověřte databázi, SMTP a runtime šifrovací klíč.");
+                    "První nastavení se nepodařilo dokončit. Ověřte PostgreSQL, SMTP a runtime šifrovací klíč.");
         }
     }
 
@@ -112,19 +115,30 @@ public class BootstrapController {
 
     private void validateDatabase(BootstrapRequest request) {
         if (request.dbHost() == null || !request.dbHost().matches("[A-Za-z0-9.:-]{1,253}")
-                || request.dbName() == null || !request.dbName().matches("[A-Za-z0-9_]{1,63}")
-                || request.dbUsername() == null || request.dbUsername().isBlank()
-                || request.dbPassword() == null || request.dbPassword().isBlank()
+                || !validIdentifier(request.dbName()) || request.dbName().equalsIgnoreCase("postgres")
+                || request.dbName().equalsIgnoreCase("template0") || request.dbName().equalsIgnoreCase("template1")
+                || !validIdentifier(request.dbUsername()) || request.dbPassword() == null || request.dbPassword().isBlank()
+                || request.dbPassword().length() > 128
+                || !validIdentifier(request.dbAdminUsername()) || request.dbAdminPassword() == null || request.dbAdminPassword().isBlank()
+                || request.dbAdminPassword().length() > 256
+                || request.dbAdminUsername().equalsIgnoreCase(request.dbUsername())
                 || request.dbPort() < 1 || request.dbPort() > 65535) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Vyplňte platné připojení k PostgreSQL.");
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Vyplňte platné připojení k PostgreSQL. Správcovský a aplikační účet musí být různé.");
         }
+    }
+
+    private boolean validIdentifier(String value) {
+        return value != null && value.matches("[A-Za-z_][A-Za-z0-9_]{0,62}");
     }
 
     private void validateSmtp(BootstrapRequest request) {
         if (request.smtpHost() == null || !request.smtpHost().matches("[A-Za-z0-9.-]{1,253}")
                 || request.smtpPort() < 1 || request.smtpPort() > 65535
+                || !SmtpSecurity.isValid(request.smtpSecurity())
                 || !validEmail(request.smtpFrom()) || !validEmail(request.testRecipient())) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Vyplňte SMTP server, port, platného odesílatele a adresu pro zkušební e-mail.");
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Vyplňte SMTP server, port, režim zabezpečení, platného odesílatele a adresu pro zkušební e-mail.");
         }
     }
 
@@ -135,17 +149,114 @@ public class BootstrapController {
     private RuntimeConfiguration configuration(BootstrapRequest request) {
         return new RuntimeConfiguration(request.dbHost().trim(), request.dbPort(), request.dbName().trim(),
                 request.dbUsername().trim(), request.dbPassword(), request.smtpHost().trim(),
-                request.smtpPort(), blankToEmpty(request.smtpUsername()), blankToEmpty(request.smtpPassword()),
+                request.smtpPort(), SmtpSecurity.normalize(request.smtpSecurity(), request.smtpPort()),
+                blankToEmpty(request.smtpUsername()), blankToEmpty(request.smtpPassword()),
                 request.smtpFrom().trim(), request.adminEmail().trim());
     }
 
+    private void prepareDatabase(BootstrapRequest request) throws Exception {
+        String appUsername = request.dbUsername().trim();
+        String databaseName = request.dbName().trim();
+        boolean needsAppGrants;
+        try (Connection admin = adminDatabase(request).getConnection()) {
+            if (roleExists(admin, appUsername)) {
+                executeFormatted(admin,
+                        "ALTER ROLE %I WITH LOGIN PASSWORD %L NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT",
+                        appUsername, request.dbPassword());
+            } else {
+                executeFormatted(admin,
+                        "CREATE ROLE %I WITH LOGIN PASSWORD %L NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT",
+                        appUsername, request.dbPassword());
+            }
+
+            if (!databaseExists(admin, databaseName)) {
+                executeFormatted(admin, "CREATE DATABASE %I OWNER %I", databaseName, appUsername);
+                needsAppGrants = false;
+            } else {
+                needsAppGrants = !databaseOwner(admin, databaseName).equalsIgnoreCase(appUsername);
+            }
+            if (needsAppGrants) {
+                executeFormatted(admin, "GRANT CONNECT, CREATE, TEMPORARY ON DATABASE %I TO %I",
+                        databaseName, appUsername);
+            }
+        }
+
+        if (needsAppGrants) {
+            try (Connection admin = databaseAsAdmin(request).getConnection()) {
+                executeFormatted(admin, "GRANT USAGE, CREATE ON SCHEMA public TO %I", appUsername);
+                executeFormatted(admin, "GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO %I", appUsername);
+                executeFormatted(admin, "GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO %I", appUsername);
+            }
+        }
+
+        DataSource appDataSource = database(request);
+        try (Connection app = appDataSource.getConnection(); Statement statement = app.createStatement()) {
+            statement.setQueryTimeout(10);
+            statement.execute("SELECT 1");
+        }
+        new ResourceDatabasePopulator(new ClassPathResource("db/schema.sql")).execute(appDataSource);
+    }
+
+    private boolean roleExists(Connection connection, String username) throws Exception {
+        try (PreparedStatement statement = connection.prepareStatement("SELECT 1 FROM pg_roles WHERE rolname = ?")) {
+            statement.setString(1, username);
+            try (ResultSet result = statement.executeQuery()) { return result.next(); }
+        }
+    }
+
+    private boolean databaseExists(Connection connection, String databaseName) throws Exception {
+        try (PreparedStatement statement = connection.prepareStatement("SELECT 1 FROM pg_database WHERE datname = ?")) {
+            statement.setString(1, databaseName);
+            try (ResultSet result = statement.executeQuery()) { return result.next(); }
+        }
+    }
+
+    private String databaseOwner(Connection connection, String databaseName) throws Exception {
+        try (PreparedStatement statement = connection.prepareStatement(
+                "SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname = ?")) {
+            statement.setString(1, databaseName);
+            try (ResultSet result = statement.executeQuery()) {
+                return result.next() ? result.getString(1) : "";
+            }
+        }
+    }
+
+    private void executeFormatted(Connection connection, String format, String... values) throws Exception {
+        String sql;
+        try (PreparedStatement statement = connection.prepareStatement("SELECT format(?, "
+                + String.join(", ", java.util.Collections.nCopies(values.length, "?")) + ")")) {
+            statement.setString(1, format);
+            for (int index = 0; index < values.length; index++) statement.setString(index + 2, values[index]);
+            try (ResultSet result = statement.executeQuery()) {
+                if (!result.next()) throw new IllegalStateException("PostgreSQL did not return a formatted statement.");
+                sql = result.getString(1);
+            }
+        }
+        try (Statement statement = connection.createStatement()) {
+            statement.setQueryTimeout(15);
+            statement.execute(sql);
+        }
+    }
+
+    private DataSource adminDatabase(BootstrapRequest request) {
+        return dataSource(request, "postgres", request.dbAdminUsername(), request.dbAdminPassword());
+    }
+
+    private DataSource databaseAsAdmin(BootstrapRequest request) {
+        return dataSource(request, request.dbName().trim(), request.dbAdminUsername(), request.dbAdminPassword());
+    }
+
     private DataSource database(BootstrapRequest request) {
+        return dataSource(request, request.dbName().trim(), request.dbUsername().trim(), request.dbPassword());
+    }
+
+    private DataSource dataSource(BootstrapRequest request, String databaseName, String username, String password) {
         DriverManagerDataSource dataSource = new DriverManagerDataSource();
         dataSource.setDriverClassName("org.postgresql.Driver");
-        dataSource.setUrl("jdbc:postgresql://" + request.dbHost().trim() + ":" + request.dbPort() + "/" + request.dbName().trim()
+        dataSource.setUrl("jdbc:postgresql://" + request.dbHost().trim() + ":" + request.dbPort() + "/" + databaseName
                 + "?connectTimeout=10&socketTimeout=20&sslmode=prefer");
-        dataSource.setUsername(request.dbUsername().trim());
-        dataSource.setPassword(request.dbPassword());
+        dataSource.setUsername(username.trim());
+        dataSource.setPassword(password);
         return dataSource;
     }
 
@@ -158,11 +269,8 @@ public class BootstrapController {
             sender.setPassword(blankToEmpty(request.smtpPassword()));
             Properties properties = sender.getJavaMailProperties();
             properties.put("mail.smtp.auth", !sender.getUsername().isBlank());
-            properties.put("mail.smtp.starttls.enable", request.smtpPort() != 465);
-            properties.put("mail.smtp.ssl.enable", request.smtpPort() == 465);
-            properties.put("mail.smtp.connectiontimeout", "10000");
-            properties.put("mail.smtp.timeout", "10000");
-            properties.put("mail.smtp.writetimeout", "10000");
+            SmtpSecurity.apply(properties, request.smtpSecurity());
+            setMailTimeouts(properties);
             SimpleMailMessage message = new SimpleMailMessage();
             message.setFrom(request.smtpFrom().trim());
             message.setTo(request.testRecipient().trim());
@@ -171,8 +279,14 @@ public class BootstrapController {
             sender.send(message);
         } catch (Exception exception) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                    "Testovací e-mail se nepodařilo odeslat. Zkontrolujte SMTP údaje, TLS a příjemce.");
+                    "Testovací e-mail se nepodařilo odeslat. Zkontrolujte SMTP údaje, režim TLS/STARTTLS a příjemce.");
         }
+    }
+
+    private void setMailTimeouts(Properties properties) {
+        properties.put("mail.smtp.connectiontimeout", "10000");
+        properties.put("mail.smtp.timeout", "10000");
+        properties.put("mail.smtp.writetimeout", "10000");
     }
 
     private static String blankToEmpty(String value) {
@@ -180,7 +294,8 @@ public class BootstrapController {
     }
 
     public record BootstrapRequest(String adminUsername, String adminEmail, String adminPassword,
-                                  String dbHost, int dbPort, String dbName, String dbUsername, String dbPassword,
-                                  String smtpHost, int smtpPort, String smtpUsername, String smtpPassword,
-                                  String smtpFrom, String testRecipient) {}
+                                  String dbHost, int dbPort, String dbName, String dbAdminUsername, String dbAdminPassword,
+                                  String dbUsername, String dbPassword,
+                                  String smtpHost, int smtpPort, String smtpSecurity, String smtpUsername, String smtpPassword,
+                                  String smtpFrom, String testRecipient) { }
 }

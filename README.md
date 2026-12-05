@@ -21,7 +21,7 @@ Run all scripts from PowerShell in the source checkout. Compilation, tests, pack
 ./scripts/build.ps1
 ```
 
-`build.ps1` produces a versioned WAR under `C:\Temp\RealityWeb-Build\artifacts`, validates the WAR's app resources and embedded version, records its SHA-256, then increments the patch version in `VERSION` and `frontend/package.json` for the next build. A successful build of `0.1.0` therefore produces `realityweb-0.1.0.war` and advances source to `0.1.1`.
+`build.ps1` produces a versioned WAR under `C:\Temp\RealityWeb-Build\artifacts`, validates the WAR's app resources and embedded version, and records its SHA-256. The WAR filename, embedded metadata, `VERSION`, and `frontend/package.json` always match after a successful build. Before a subsequent build, the script increments the patch version if it is still the version of the most recent WAR. So the first build after `0.1.3` creates WAR `0.1.4` and retains source version `0.1.4`; the next successful build creates `0.1.5`.
 
 For local development, initialize an isolated runtime directory and key, start the Java backend in the Temp checkout, then start Vite in another terminal. Vite proxies `/api` to the backend on port 8080:
 
@@ -51,7 +51,7 @@ Run the app and PostgreSQL together in Docker. The scripts keep the database pas
 ./scripts/docker-up.ps1
 ```
 
-Open `http://localhost:8080/realityweb/`. In the first-run wizard, use database host `db`, port `5432`, database and username `realityweb`, and the PostgreSQL password you entered on first setup. SMTP remains an external service configured in the wizard. The default port binding is loopback-only; put a TLS reverse proxy in front before exposing this container publicly.
+Open `http://localhost:8080/realityweb/`. In the first-run wizard, use database host `db`, port `5432`, and database `realityweb`. The PostgreSQL administrator login is `realityweb` with the password you entered during Docker setup; the wizard creates the separate application login `realityweb_app` with the application password you choose. SMTP remains an external service configured in the wizard. The default port binding is loopback-only; put a TLS reverse proxy in front before exposing this container publicly.
 
 To deploy the Docker image to another Linux Docker host with SSH access and sudo:
 
@@ -63,19 +63,20 @@ The remote script transfers a versioned image and starts the Compose stack with 
 
 ## Deployment
 
-The root-level `Deploy-OMD.ps1` builds and sends the current WAR to `root@5.189.187.252:22`, publishes `realityweb.ohmydoc.eu`, and configures Let's Encrypt through Nginx. It deploys to the dedicated `/realityweb` Tomcat context so it leaves the server's `ROOT` application in place. Defaults use `info@ohmydoc.eu` for the certificate contact; pass parameters only when overriding deployment settings:
+Build the WAR with `scripts/build.ps1` first; this compiles in `C:\Temp\RealityWeb-Build` and keeps the WAR and source version aligned. `Deploy-Web.ps1` sends an already-built, matching artifact to a selected Tomcat host and atomically replaces the WAR in `webapps`. Tomcat auto-deploys it without a service restart. For example:
 
 ```powershell
-./Deploy-OMD.ps1
+./scripts/build.ps1
+./Deploy-Web.ps1 -ServerHost 192.0.2.10 -SshUser deploy
 ```
 
-For a separate Linux Tomcat server, use:
+Use the following form when selecting the context or Tomcat details explicitly:
 
 ```powershell
-./scripts/deploy-other.ps1 -ServerHost 192.0.2.10 -SshUser deploy -ContextName realityweb
+./Deploy-Web.ps1 -ServerHost 192.0.2.10 -SshUser deploy -ContextName realityweb
 ```
 
-Deployment uses SSH/SCP and the account's existing key-based access. Runtime secrets, PostgreSQL credentials, master keys and SMTP passwords are configured on the target server and are never committed. Configure the target URL in DNS before requesting the production certificate.
+OMD-specific deployment and TLS helpers are local-only and excluded from Git. Generic deploys use SSH/SCP. Runtime secrets, PostgreSQL credentials, master keys and SMTP passwords are configured on the target server and are never committed. Configure public DNS before requesting a production certificate.
 
 ## GitHub
 

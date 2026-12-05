@@ -6,10 +6,14 @@ webapps="$2"
 context_name="$3"
 service_name="$4"
 service_user="$5"
-trap 'rm -f "$war_file" "$0"' EXIT
+trap 'rm -f -- "$war_file"' EXIT
 
 if [[ ! "$context_name" =~ ^[A-Za-z0-9_-]+$ ]]; then
   echo "Invalid Tomcat context name." >&2
+  exit 2
+fi
+if [[ ! "$service_name" =~ ^[A-Za-z0-9_.@-]+$ || ! "$service_user" =~ ^[A-Za-z0-9_-]+$ ]]; then
+  echo "Invalid Tomcat service or user." >&2
   exit 2
 fi
 if [[ ! "$webapps" =~ ^/[A-Za-z0-9_./-]+$ ]]; then
@@ -19,6 +23,10 @@ fi
 if [[ ! -s "$war_file" ]]; then
   echo "WAR file is missing." >&2
   exit 2
+fi
+if ! systemctl is-active --quiet "$service_name"; then
+  echo "Tomcat service '$service_name' is not active. Start it before deploying; this script does not restart Tomcat." >&2
+  exit 3
 fi
 
 install -d -o "$service_user" -g "$service_user" -m 0755 "$webapps"
@@ -33,9 +41,8 @@ if [[ -s "$target" ]]; then
 fi
 
 install -o "$service_user" -g "$service_user" -m 0644 "$war_file" "$target.new"
-systemctl stop "$service_name"
 mv -f "$target.new" "$target"
-systemctl start "$service_name"
+echo "WAR replaced at $target. Tomcat auto-deploy will deploy the application; the Tomcat service was not restarted."
 
 context=""
 if [[ "$context_name" != "ROOT" ]]; then context="/$context_name"; fi
@@ -48,14 +55,14 @@ for attempt in $(seq 1 45); do
   sleep 2
 done
 if [[ "$ready" != "1" ]]; then
-  systemctl stop "$service_name" || true
   if [[ "$had_previous" == "1" ]]; then
-    cp -p "$backup_dir/$context_name-$stamp.war" "$target"
+    cp -p "$backup_dir/$context_name-$stamp.war" "$target.rollback"
+    chown "$service_user:$service_user" "$target.rollback"
+    mv -f "$target.rollback" "$target"
   else
     rm -f "$target"
   fi
-  systemctl start "$service_name" || true
-  echo "Health check failed; the previous WAR was restored." >&2
+  echo "Health check failed; the previous WAR was restored without restarting Tomcat." >&2
   exit 5
 fi
 echo "WAR installed and health check passed for context $context_name."

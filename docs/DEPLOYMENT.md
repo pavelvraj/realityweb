@@ -2,13 +2,15 @@
 
 ## OMD host
 
-The root-level `Deploy-OMD.ps1` builds the current WAR in `C:\Temp\RealityWeb-Build` and deploys it to `realityweb.ohmydoc.eu` on `5.189.187.252`. Defaults are SSH `root:22` and Let's Encrypt contact `info@ohmydoc.eu`. Run `./Deploy-OMD.ps1` from the project root; pass parameters to override the domain, email, host or SSH settings.
+Build first with `scripts/build.ps1`. It compiles in `C:\Temp\RealityWeb-Build`, increments the patch version before the next build when needed, and leaves `VERSION`, `frontend/package.json`, the WAR filename, and embedded build metadata on the same version. `Deploy-Web.ps1` never compiles. It verifies the source/WAR version, then deploys to the supplied server over SSH. Use `-WarPath` to select an already-built matching WAR, or configure `-ServerHost`, `-SshUser`, `-TomcatWebapps`, `-ContextName`, `-TomcatService`, and `-TomcatUser` for the target.
 
-Deployment asks for the SSH password once to upload the WAR and once to run the server-side install. The install script is streamed over that SSH connection, not copied as a separate file. It prepares the webroot ACME challenge and retries Certbot when a renewal task is already holding Certbot's lock. Tomcat auto-deploys the atomically replaced WAR in `/var/lib/tomcat10/webapps`; normal releases do not restart Tomcat, while first-time runtime configuration triggers one restart. The script keeps a prior-WAR backup and restores it if the health check fails. The OMD application remains in its dedicated `/realityweb` context and preserves the existing `ROOT` application.
+The generic installer keeps a prior-WAR backup and atomically replaces the selected context's WAR; Tomcat handles deployment itself. It never restarts Tomcat and does not change Nginx, DNS, or Let's Encrypt configuration. It checks the local application health endpoint and restores the previous WAR if the new deployment does not become healthy.
+
+This checkout also has ignored, local-only OMD helpers for WAR upload and TLS provisioning. They contain this host's defaults and are excluded from Git; use `Deploy-Web.ps1` for generic deployment from a fresh clone. Public DNS must resolve to a host before certificate issuance.
 
 ## Alternate Tomcat host
 
-Use `scripts/deploy-other.ps1` with an SSH-accessible Linux server. It backs up the existing WAR/context (default context: `/realityweb`), installs the artifact, changes ownership and restarts the selected Tomcat service. `-UseSudo` enables sudo for installation. This script does not configure DNS, a TLS certificate, reverse proxy, PostgreSQL, SMTP or application secrets.
+Use `Deploy-Web.ps1` with an SSH-accessible Linux server. It backs up the existing WAR/context (default context: `/realityweb`), installs the artifact, changes ownership, then lets Tomcat auto-deploy without restarting the service. `-UseSudo` enables sudo for installation. This script does not configure DNS, a TLS certificate, reverse proxy, PostgreSQL, SMTP or application secrets.
 
 ## Docker host
 
@@ -18,6 +20,6 @@ For a remote host, `scripts/deploy-docker.ps1` builds and transfers a versioned 
 
 ## Runtime setup
 
-Keep `REALITYWEB_DATA_DIR` and `REALITYWEB_ENCRYPTION_KEY_FILE` outside the web root and repository. Grant access only to the Tomcat service identity. Set up PostgreSQL separately; the first-run wizard creates the application schema after testing connectivity. Configure SMTP in the wizard and require its test message to succeed before saving.
+Keep `REALITYWEB_DATA_DIR` and `REALITYWEB_ENCRYPTION_KEY_FILE` outside the web root and repository. Grant access only to the Tomcat service identity. The first-run wizard accepts a PostgreSQL administrator login, creates a restricted application login and database when absent, and applies the schema as the application login; administrator credentials are not saved. Configure SMTP in the wizard, choose no encryption, STARTTLS, or implicit TLS, and require its test message to succeed before saving.
 
 Use a TLS reverse proxy for public traffic. For an initial local trial, use `scripts/initialize-runtime.ps1` to create a local data directory and a random 256-bit key with restricted Windows ACLs, then run the WAR with those environment variables.
