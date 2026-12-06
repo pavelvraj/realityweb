@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.10 - Intelligent web training wizard and server-based listing deduplication
+- Added intelligent automated DOM analysis and heuristics in diagnostics to discover cards, title, price, link, locality, area, rooms, image, and description selectors without manual HTML inspection.
+- Implemented server-specific unique ID detection (from card attributes `data-id`, `id` and portal URL patterns) to reliably identify identical listings across crawl runs and update existing records instead of duplicating them.
+- Added pagination pattern auto-detection (query `?page={page}` or path `/strana-{page}/`) and multi-page traversal during scheduled download jobs.
+- Added search filter parameter auto-detection (city, max price, property type, offer type).
+- Redesigned the extraction training modal into a wide split-screen view: visual extracted cards preview with server ID, thumbnail, and badges on the left; auto-populated, editable extraction parameters and configuration on the right.
+
 ## 0.1.9 - Automation masking and anti-bot evasion
 - Added realistic desktop browser emulation profiles (Chrome, Firefox, Edge, Safari) with modern Client Hints (`sec-ch-ua`, `sec-ch-ua-platform`, `sec-ch-ua-mobile`), `Accept-Language`, and navigation headers.
 - Implemented organic referer rotation (Seznam.cz, Google.cz, direct origin) and persistent host cookie jar across requests.

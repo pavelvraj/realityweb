@@ -39,6 +39,29 @@ export type Source = {
   selectors?: string;
 };
 
+export type PreviewListing = {
+  externalId: string;
+  title: string;
+  city: string;
+  area: string;
+  rooms: string;
+  price: string;
+  description: string;
+  url: string;
+  imageUrl: string;
+};
+
+export type DiagnosticResult = {
+  status: number;
+  title: string;
+  robotsAllowed: boolean;
+  crawlDelaySeconds: number;
+  message: string;
+  suggestedSelectors?: Record<string, unknown>;
+  sampleListings?: PreviewListing[];
+  paginationSuggestion?: string;
+};
+
 export type Run = {
   id: number;
   name: string;

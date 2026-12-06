@@ -6,6 +6,7 @@ import org.jsoup.Connection;
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
 import org.jsoup.nodes.Element;
+import org.jsoup.select.Elements;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -128,15 +129,21 @@ public class CrawlerService {
         RobotsDecision robots = robots(uri);
         try {
             Document document = get(uri.toString(), robots.delaySeconds(), actualSelectors);
+            ExtractionSelectors detected = autoDetectSelectors(document, uri);
+            ExtractionSelectors merged = mergeSelectors(actualSelectors, detected);
+            List<PreviewListing> samples = extractFromDocument(document, uri, merged, 20);
+
             String message;
             if (robots.allowed()) {
-                message = "Stránka je dostupná a robots.txt přístup povoluje.";
+                message = "Stránka byla úspěšně analyzována (nalezeno " + samples.size() + " nabídek).";
             } else if (actualSelectors.stealth()) {
-                message = "Stránka je dostupná přes maskování automatizace (ochrana robots.txt vyřešena).";
+                message = "Stránka byla analyzována přes maskování automatizace (ochrana robots.txt vyřešena, nalezeno " + samples.size() + " nabídek).";
             } else {
-                return new Diagnostic(0, "", false, robots.delaySeconds(), "robots.txt omezuje přístup k této adrese.");
+                return new Diagnostic(0, "", false, robots.delaySeconds(), "robots.txt omezuje přístup k této adrese.",
+                        detected, List.of(), detected.paginationPattern());
             }
-            return new Diagnostic(200, document.title(), robots.allowed(), robots.delaySeconds(), message);
+            return new Diagnostic(200, document.title(), robots.allowed(), robots.delaySeconds(), message,
+                    merged, samples, merged.paginationPattern());
         } catch (Exception exception) {
             if (!robots.allowed() && !actualSelectors.stealth()) {
                 return new Diagnostic(0, "", false, robots.delaySeconds(), "robots.txt does not allow this URL.");
@@ -154,23 +161,52 @@ public class CrawlerService {
         }
         try {
             Document document = get(uri.toString(), robots.delaySeconds(), actualSelectors);
-            List<Element> cards = actualSelectors.cards() == null || actualSelectors.cards().isBlank()
-                    ? List.of(document.body()) : document.select(actualSelectors.cards());
-            List<PreviewListing> results = new ArrayList<>();
-            for (Element card : cards.stream().limit(20).toList()) {
-                String title = selectText(card, actualSelectors.title());
-                if (title.isBlank()) continue;
-                String price = selectText(card, actualSelectors.price());
-                String href = selectLink(card, actualSelectors.link());
-                String image = selectImage(card, actualSelectors.image());
-                results.add(new PreviewListing(title, selectText(card, actualSelectors.city()),
-                        selectText(card, actualSelectors.area()), selectText(card, actualSelectors.rooms()),
-                        price, selectText(card, actualSelectors.description()), absolute(uri, href), absolute(uri, image)));
-            }
-            return results;
+            return extractFromDocument(document, uri, actualSelectors, 30);
         } catch (Exception exception) {
             throw safeFailure(exception);
         }
+    }
+
+    public List<PreviewListing> extractAllPages(String baseUrl, ExtractionSelectors selectors) {
+        ExtractionSelectors actual = selectors != null ? selectors : defaultSelectors();
+        int maxPages = Math.max(1, Math.min(10, actual.maxPages()));
+        Map<String, PreviewListing> uniqueListings = new LinkedHashMap<>();
+
+        for (int page = 1; page <= maxPages; page++) {
+            String pageUrl = buildPageUrl(baseUrl, actual.paginationPattern(), page);
+            try {
+                List<PreviewListing> pageListings = preview(pageUrl, actual);
+                if (pageListings.isEmpty()) break;
+                for (PreviewListing item : pageListings) {
+                    String key = (!item.externalId().isBlank()) ? item.externalId() : item.url();
+                    uniqueListings.putIfAbsent(key, item);
+                }
+            } catch (Exception ex) {
+                if (page == 1) throw ex;
+                break;
+            }
+        }
+        return new ArrayList<>(uniqueListings.values());
+    }
+
+    public static String buildPageUrl(String baseUrl, String paginationPattern, int page) {
+        if (page <= 1 || paginationPattern == null || paginationPattern.isBlank()) {
+            return baseUrl;
+        }
+        String pageStr = String.valueOf(page);
+        if (paginationPattern.contains("{page}")) {
+            if (paginationPattern.startsWith("?") || paginationPattern.startsWith("&")) {
+                char sep = baseUrl.contains("?") ? '&' : '?';
+                String param = paginationPattern.substring(1).replace("{page}", pageStr);
+                return baseUrl + sep + param;
+            } else if (paginationPattern.startsWith("/")) {
+                String trimmedBase = baseUrl.replaceAll("/+$", "");
+                return trimmedBase + paginationPattern.replace("{page}", pageStr);
+            } else {
+                return baseUrl + (baseUrl.contains("?") ? "&" : "?") + paginationPattern.replace("{page}", pageStr);
+            }
+        }
+        return baseUrl;
     }
 
     public ExtractionResult extract(String url, ExtractionSelectors selectors) {
@@ -204,6 +240,437 @@ public class CrawlerService {
 
     public void clearHostCookies(String hostKey) {
         hostCookies.remove(hostKey);
+    }
+
+    public ExtractionSelectors autoDetectSelectors(Document doc, URI baseUri) {
+        String cardsSelector = autoDetectCardsSelector(doc);
+        Elements sampleCards = doc.select(cardsSelector);
+        if (sampleCards.isEmpty()) {
+            return defaultSelectors();
+        }
+
+        Element card = sampleCards.first();
+        String titleSel = autoDetectTitleSelector(card);
+        String priceSel = autoDetectPriceSelector(card);
+        String linkSel = autoDetectLinkSelector(card);
+        String citySel = autoDetectCitySelector(card);
+        String areaSel = autoDetectAreaSelector(card);
+        String roomsSel = autoDetectRoomsSelector(card);
+        String imageSel = autoDetectImageSelector(card);
+        String descSel = autoDetectDescriptionSelector(card);
+
+        String idSelector = "";
+        String idPattern = "";
+        for (String attr : List.of("data-id", "data-item-id", "data-estate-id", "id")) {
+            if (card.hasAttr(attr) && !card.attr(attr).isBlank()) {
+                idSelector = attr;
+                break;
+            }
+        }
+        if (idSelector.isBlank()) {
+            String linkHref = selectLink(card, linkSel);
+            if (linkHref.matches(".*[?&]id=\\d+.*")) {
+                idPattern = "[?&]id=(\\d+)";
+            } else if (linkHref.matches(".*/inzerat/\\w+.*")) {
+                idPattern = "/inzerat/([a-zA-Z0-9_-]+)";
+            } else if (linkHref.matches(".*/detail/[^/]+/\\w+.*")) {
+                idPattern = "/detail/[^/]+/([a-zA-Z0-9_-]+)";
+            } else if (linkHref.matches(".*-\\d{4,}\\.html?.*")) {
+                idPattern = "-(\\d{4,})\\.html?";
+            }
+        }
+
+        String paginationPattern = detectPagination(doc, baseUri);
+        String cityParam = detectParam(doc, List.of("mesto", "city", "lokalita", "region", "okres", "q"));
+        String maxPriceParam = detectParam(doc, List.of("cena_do", "price_max", "maxPrice", "cenaMax"));
+
+        String urlText = (baseUri != null ? baseUri.toString() : "").toLowerCase(Locale.ROOT);
+        String pageTitle = doc.title().toLowerCase(Locale.ROOT);
+        String propType = "BYT";
+        if (urlText.contains("dum") || urlText.contains("domy") || pageTitle.contains("domy") || pageTitle.contains("dům")) propType = "DUM";
+        else if (urlText.contains("pozem") || pageTitle.contains("pozemk")) propType = "POZEMEK";
+
+        String offerType = "PRODEJ";
+        if (urlText.contains("pronaj") || pageTitle.contains("pronáj")) offerType = "PRONAJEM";
+
+        return new ExtractionSelectors(
+                cardsSelector, titleSel, priceSel, linkSel, citySel, areaSel, roomsSel,
+                descSel, imageSel, propType, offerType,
+                Boolean.TRUE, "AUTO", 2, 5,
+                idSelector, idPattern,
+                paginationPattern, 1,
+                cityParam, maxPriceParam
+        );
+    }
+
+    private String autoDetectCardsSelector(Document document) {
+        List<String> commonSelectors = List.of(
+                "[itemtype*='RealEstateListing']",
+                "[itemtype*='Offer']",
+                "[itemprop*='itemListElement']",
+                "article.property", "article.card", "article.estate", "article.listing", "article.item", "article",
+                ".property-card", ".estate-card", ".listing-card", ".offer-card", ".reality-card",
+                ".inzerat", ".inzeraty-polozka", ".nabidka", ".polozka",
+                "div[class*='property-item']", "div[class*='property_item']", "div[class*='propertyCard']",
+                "div[class*='estate-item']", "div[class*='estate_item']", "div[class*='estateCard']",
+                "div[class*='listing-item']", "div[class*='listing_item']", "div[class*='listingCard']",
+                "div[class*='inzerat']", "div[class*='nabidk']",
+                ".card", ".item"
+        );
+
+        String bestSelector = null;
+        int bestScore = -1;
+
+        for (String selector : commonSelectors) {
+            try {
+                Elements elements = document.select(selector);
+                int score = scoreCardElements(elements);
+                if (score > bestScore) {
+                    bestScore = score;
+                    bestSelector = selector;
+                }
+            } catch (Exception ignored) {}
+        }
+
+        if (bestScore >= 50 && bestSelector != null) {
+            return bestSelector;
+        }
+
+        Elements priceElements = document.select("*:matches((?i)\\b\\d[\\d\\s.,]{2,}\\s*(?:Kč|CZK|€|EUR)\\b)");
+        if (!priceElements.isEmpty()) {
+            Map<String, Integer> containerCounts = new LinkedHashMap<>();
+            for (Element priceEl : priceElements) {
+                Element curr = priceEl;
+                for (int level = 0; level < 5 && curr.parent() != null; level++) {
+                    curr = curr.parent();
+                    if ("body".equalsIgnoreCase(curr.tagName()) || "html".equalsIgnoreCase(curr.tagName())) break;
+                    String sel = elementSelector(curr);
+                    if (sel != null && !sel.isBlank()) {
+                        containerCounts.put(sel, containerCounts.getOrDefault(sel, 0) + 1);
+                    }
+                }
+            }
+
+            for (Map.Entry<String, Integer> entry : containerCounts.entrySet()) {
+                if (entry.getValue() >= 2) {
+                    try {
+                        Elements matches = document.select(entry.getKey());
+                        int score = scoreCardElements(matches);
+                        if (score > bestScore) {
+                            bestScore = score;
+                            bestSelector = entry.getKey();
+                        }
+                    } catch (Exception ignored) {}
+                }
+            }
+        }
+
+        return bestSelector != null ? bestSelector : ".property-card";
+    }
+
+    private int scoreCardElements(Elements elements) {
+        if (elements == null || elements.size() < 2 || elements.size() > 100) return -1;
+        int count = elements.size();
+        int score = count >= 3 && count <= 50 ? 30 : 15;
+
+        int withLink = 0;
+        int withPrice = 0;
+        int withImg = 0;
+        int withHeading = 0;
+
+        for (Element el : elements) {
+            if ("a".equalsIgnoreCase(el.tagName()) || el.selectFirst("a[href]") != null) withLink++;
+            if (el.text().matches(".*(?i)(\\d[\\d\\s.,]{2,}\\s*(?:Kč|CZK|€|EUR)|cena|dohodou).*")) withPrice++;
+            if (el.selectFirst("img") != null) withImg++;
+            if (el.selectFirst("h1, h2, h3, h4, strong, a") != null) withHeading++;
+        }
+
+        if (withLink >= count * 0.7) score += 30;
+        if (withPrice >= count * 0.5) score += 25;
+        if (withImg >= count * 0.5) score += 15;
+        if (withHeading >= count * 0.7) score += 15;
+
+        return score;
+    }
+
+    private String elementSelector(Element el) {
+        if (el == null) return "";
+        String tag = el.tagName().toLowerCase(Locale.ROOT);
+        String className = el.className().trim();
+        if (!className.isBlank()) {
+            String[] classes = className.split("\\s+");
+            for (String c : classes) {
+                if (c.matches("(?i).*(property|estate|listing|inzerat|card|item|nabidk|box).*")) {
+                    return tag + "." + c;
+                }
+            }
+            if (classes.length > 0 && !classes[0].isBlank()) {
+                return tag + "." + classes[0];
+            }
+        }
+        return tag;
+    }
+
+    private String autoDetectTitleSelector(Element card) {
+        for (String sel : List.of("h2 a", "h3 a", "h1 a", "h2", "h3", "h4", "header a", "a.title", "a.name", ".name a", "strong a", "a")) {
+            Element el = card.selectFirst(sel);
+            if (el != null) {
+                String txt = el.text().trim();
+                if (txt.length() >= 6 && txt.length() <= 200 && !txt.matches("(?i).*(\\d+\\s*(?:Kč|€)|detail|více|foto).*")) {
+                    return sel;
+                }
+            }
+        }
+        return "h2 a";
+    }
+
+    private String autoDetectPriceSelector(Element card) {
+        for (String sel : List.of(".price", ".cena", "span.price", "div.price", "strong.price", ".cost", ".amount", "strong", "b")) {
+            Element el = card.selectFirst(sel);
+            if (el != null && el.text().matches(".*(?i)(\\d[\\d\\s.,]{2,}\\s*(?:Kč|CZK|€|EUR)|cena|dohodou).*")) {
+                return sel;
+            }
+        }
+        Element anyPrice = card.selectFirst("*:matches((?i)\\b\\d[\\d\\s.,]{2,}\\s*(?:Kč|CZK|€|EUR)\\b)");
+        if (anyPrice != null && anyPrice != card) {
+            String cls = anyPrice.className().trim();
+            if (!cls.isBlank()) return anyPrice.tagName().toLowerCase(Locale.ROOT) + "." + cls.split("\\s+")[0];
+            return anyPrice.tagName().toLowerCase(Locale.ROOT);
+        }
+        return ".price";
+    }
+
+    private String autoDetectLinkSelector(Element card) {
+        if ("a".equalsIgnoreCase(card.tagName())) return "";
+        Element link = card.selectFirst("h2 a, h3 a, a.detail, a.link, a[href*='detail'], a[href*='inzerat'], a[href*='nemovitost']");
+        if (link != null) {
+            if (link.parent() != null && link.parent().tagName().matches("(?i)h[1-4]")) {
+                return link.parent().tagName().toLowerCase(Locale.ROOT) + " a";
+            }
+            String cls = link.className().trim();
+            if (!cls.isBlank()) return "a." + cls.split("\\s+")[0];
+            return "a";
+        }
+        return card.selectFirst("a[href]") != null ? "a" : "";
+    }
+
+    private String autoDetectCitySelector(Element card) {
+        for (String sel : List.of(".locality", ".location", ".city", ".mesto", ".adresa", ".address", ".place", "span.locality", "p.locality", "small.location")) {
+            Element el = card.selectFirst(sel);
+            if (el != null && !el.text().isBlank()) return sel;
+        }
+        Element cityEl = card.selectFirst("*:matches((?i)\\b(Praha|Brno|Ostrava|Plzeň|Liberec|Olomouc|Budějovice|Hradec|Pardubice|Zlín|Kladno|Most|Karviná|Opava|Jihlava|okres|kraj|ulice)\\b)");
+        if (cityEl != null && cityEl != card) {
+            String cls = cityEl.className().trim();
+            if (!cls.isBlank()) return cityEl.tagName().toLowerCase(Locale.ROOT) + "." + cls.split("\\s+")[0];
+            return cityEl.tagName().toLowerCase(Locale.ROOT);
+        }
+        return ".location";
+    }
+
+    private String autoDetectAreaSelector(Element card) {
+        for (String sel : List.of(".area", ".plocha", ".velikost", "span.area", "li.area", "*:matches((?i)\\b\\d+\\s*(?:m²|m2|metr))")) {
+            try {
+                Element el = card.selectFirst(sel);
+                if (el != null && el != card && el.text().matches(".*(?i)(\\d+\\s*(?:m²|m2|metr)).*")) {
+                    String cls = el.className().trim();
+                    if (!cls.isBlank()) return el.tagName().toLowerCase(Locale.ROOT) + "." + cls.split("\\s+")[0];
+                    return sel.startsWith("*") ? el.tagName().toLowerCase(Locale.ROOT) : sel;
+                }
+            } catch (Exception ignored) {}
+        }
+        return ".area";
+    }
+
+    private String autoDetectRoomsSelector(Element card) {
+        for (String sel : List.of(".rooms", ".layout", ".dispozice", ".pokoj", "*:matches((?i)\\b\\d\\s*\\+\\s*(?:kk|1|2|3)\\b)")) {
+            try {
+                Element el = card.selectFirst(sel);
+                if (el != null && el != card && el.text().matches(".*(?i)(\\d\\s*\\+\\s*(?:kk|1|2|3)|garson|atypick).*")) {
+                    String cls = el.className().trim();
+                    if (!cls.isBlank()) return el.tagName().toLowerCase(Locale.ROOT) + "." + cls.split("\\s+")[0];
+                    return sel.startsWith("*") ? el.tagName().toLowerCase(Locale.ROOT) : sel;
+                }
+            } catch (Exception ignored) {}
+        }
+        return ".rooms";
+    }
+
+    private String autoDetectImageSelector(Element card) {
+        for (String sel : List.of("img.photo", "img.thumb", ".image img", ".photo img", "picture img", "img")) {
+            Element el = card.selectFirst(sel);
+            if (el != null) return sel;
+        }
+        return "img";
+    }
+
+    private String autoDetectDescriptionSelector(Element card) {
+        for (String sel : List.of("p.description", "p.desc", "p.popis", "p.perex", ".desc", ".popis", "p")) {
+            Element el = card.selectFirst(sel);
+            if (el != null && el.text().trim().length() > 20) return sel;
+        }
+        return "p";
+    }
+
+    private String detectPagination(Document doc, URI baseUri) {
+        if (doc == null) return "";
+        Elements links = doc.select("a[href*='page='], a[href*='strana='], a[href*='p='], .pagination a, nav[aria-label*='pagination' i] a");
+        for (Element link : links) {
+            String href = link.attr("href");
+            if (href.contains("page=")) return "?page={page}";
+            if (href.contains("strana=")) return "?strana={page}";
+            if (href.contains("p=")) return "?p={page}";
+            if (href.matches(".*strana-\\d+.*")) return "/strana-{page}/";
+        }
+        return "";
+    }
+
+    private String detectParam(Document doc, List<String> candidateNames) {
+        if (doc == null) return "";
+        for (String name : candidateNames) {
+            Element input = doc.selectFirst("input[name='" + name + "' i], select[name='" + name + "' i]");
+            if (input != null) return name;
+        }
+        return "";
+    }
+
+    private ExtractionSelectors mergeSelectors(ExtractionSelectors user, ExtractionSelectors detected) {
+        return new ExtractionSelectors(
+                valueOr(user.cards(), detected.cards()),
+                valueOr(user.title(), detected.title()),
+                valueOr(user.price(), detected.price()),
+                user.link() != null ? user.link() : detected.link(),
+                valueOr(user.city(), detected.city()),
+                valueOr(user.area(), detected.area()),
+                valueOr(user.rooms(), detected.rooms()),
+                valueOr(user.description(), detected.description()),
+                valueOr(user.image(), detected.image()),
+                valueOr(user.propertyType(), detected.propertyType()),
+                valueOr(user.offerType(), detected.offerType()),
+                user.stealth() != null ? user.stealth() : detected.stealth(),
+                valueOr(user.browserProfile(), detected.browserProfile()),
+                user.minDelay() != null ? user.minDelay() : detected.minDelay(),
+                user.maxDelay() != null ? user.maxDelay() : detected.maxDelay(),
+                valueOr(user.idSelector(), detected.idSelector()),
+                valueOr(user.idPattern(), detected.idPattern()),
+                valueOr(user.paginationPattern(), detected.paginationPattern()),
+                user.maxPages() != null && user.maxPages() > 1 ? user.maxPages() : detected.maxPages(),
+                valueOr(user.cityParam(), detected.cityParam()),
+                valueOr(user.maxPriceParam(), detected.maxPriceParam())
+        );
+    }
+
+    private String valueOr(String value, String fallback) {
+        return (value != null && !value.isBlank()) ? value.trim() : fallback;
+    }
+
+    public static String deriveExternalId(String url, Element card, String idSelector, String idPattern) {
+        if (card != null && idSelector != null && !idSelector.isBlank()) {
+            if (idSelector.startsWith("@") || idSelector.startsWith("attr:")) {
+                String attrName = idSelector.replaceFirst("^(@|attr:)", "").trim();
+                String val = card.attr(attrName);
+                if (!val.isBlank()) return val.trim();
+            } else if (card.hasAttr(idSelector)) {
+                String val = card.attr(idSelector);
+                if (!val.isBlank()) return val.trim();
+            } else {
+                try {
+                    Element target = card.selectFirst(idSelector);
+                    if (target != null) {
+                        for (String attr : List.of("data-id", "data-item-id", "data-estate-id", "id")) {
+                            if (target.hasAttr(attr) && !target.attr(attr).isBlank()) {
+                                return target.attr(attr).trim();
+                            }
+                        }
+                        String text = target.text().replaceAll("[^0-9a-zA-Z_-]", "").trim();
+                        if (!text.isBlank()) return text;
+                    }
+                } catch (Exception ignored) {}
+            }
+        }
+
+        if (card != null) {
+            for (String attr : List.of("data-id", "data-item-id", "data-estate-id", "data-listing-id", "data-inzerat-id", "data-ad-id")) {
+                if (card.hasAttr(attr) && !card.attr(attr).isBlank()) {
+                    return card.attr(attr).trim();
+                }
+            }
+            String idAttr = card.attr("id");
+            if (!idAttr.isBlank() && idAttr.matches(".*\\d{3,}.*")) {
+                var m = java.util.regex.Pattern.compile("(?:\\d{3,}|[a-zA-Z0-9_-]{5,})").matcher(idAttr);
+                if (m.find()) return m.group(0);
+                return idAttr.trim();
+            }
+        }
+
+        if (url != null && !url.isBlank()) {
+            if (idPattern != null && !idPattern.isBlank()) {
+                try {
+                    var matcher = java.util.regex.Pattern.compile(idPattern).matcher(url);
+                    if (matcher.find()) {
+                        String group = matcher.groupCount() >= 1 ? matcher.group(1) : matcher.group(0);
+                        if (group != null && !group.isBlank()) return group.trim();
+                    }
+                } catch (Exception ignored) {}
+            }
+
+            var qm = java.util.regex.Pattern.compile("[?&](?:id|inzerat|ad_id|estate_id|iid|kod)=(\\w+)").matcher(url);
+            if (qm.find()) return qm.group(1).trim();
+
+            var pm = java.util.regex.Pattern.compile("/(?:inzerat|detail|nemovitost|reality|nabidka|listing|byty|domy)/([0-9a-zA-Z_-]+)").matcher(url);
+            if (pm.find()) {
+                String seg = pm.group(1).replaceAll("\\.html?$", "").trim();
+                if (!seg.isBlank() && !seg.matches("(?i)^(prodej|pronajem|byty|domy|pozemky)$")) {
+                    var numPrefix = java.util.regex.Pattern.compile("^(\\d{3,})-").matcher(seg);
+                    if (numPrefix.find()) return numPrefix.group(1);
+                    var numSuffix = java.util.regex.Pattern.compile("-(\\d{3,})$").matcher(seg);
+                    if (numSuffix.find()) return numSuffix.group(1);
+                    return seg;
+                }
+            }
+
+            var tm = java.util.regex.Pattern.compile("[-/](\\d{4,12})(?:\\.html?|/|$)").matcher(url);
+            if (tm.find()) return tm.group(1).trim();
+
+            try {
+                URI uri = URI.create(url).normalize();
+                String path = uri.getPath();
+                if (path != null && !path.isBlank() && !path.equals("/")) {
+                    return path.replaceAll("^/+|/+$", "");
+                }
+            } catch (Exception ignored) {}
+
+            return url.length() > 500 ? url.substring(0, 500) : url;
+        }
+
+        return "";
+    }
+
+    private List<PreviewListing> extractFromDocument(Document document, URI uri, ExtractionSelectors selectors, int limit) {
+        List<Element> cards = (selectors.cards() == null || selectors.cards().isBlank())
+                ? List.of(document.body()) : document.select(selectors.cards());
+        List<PreviewListing> results = new ArrayList<>();
+        for (Element card : cards.stream().limit(limit).toList()) {
+            String title = selectText(card, selectors.title());
+            if (title.isBlank()) continue;
+            String price = selectText(card, selectors.price());
+            String href = selectLink(card, selectors.link());
+            String fullUrl = absolute(uri, href);
+            String image = selectImage(card, selectors.image());
+            String externalId = deriveExternalId(fullUrl, card, selectors.idSelector(), selectors.idPattern());
+            results.add(new PreviewListing(
+                    externalId,
+                    title,
+                    selectText(card, selectors.city()),
+                    selectText(card, selectors.area()),
+                    selectText(card, selectors.rooms()),
+                    price,
+                    selectText(card, selectors.description()),
+                    fullUrl,
+                    absolute(uri, image)
+            ));
+        }
+        return results;
     }
 
     private Document get(String url, int robotsDelaySeconds, ExtractionSelectors selectors) throws Exception {
@@ -611,7 +1078,7 @@ public class CrawlerService {
 
     public static ExtractionSelectors defaultSelectors() {
         return new ExtractionSelectors("", "", "", "", "", "", "", "", "", "BYT", "PRODEJ",
-                Boolean.TRUE, "AUTO", 2, 5);
+                Boolean.TRUE, "AUTO", 2, 5, "", "", "", 1, "", "");
     }
 
     private record RobotsDecision(boolean allowed, int delaySeconds) {}
@@ -628,27 +1095,75 @@ public class CrawlerService {
             String area, String rooms, String description, String image,
             String propertyType, String offerType,
             Boolean stealth, String browserProfile,
-            Integer minDelay, Integer maxDelay
+            Integer minDelay, Integer maxDelay,
+            String idSelector, String idPattern,
+            String paginationPattern, Integer maxPages,
+            String cityParam, String maxPriceParam
     ) {
         public ExtractionSelectors {
             if (stealth == null) stealth = Boolean.TRUE;
             if (browserProfile == null || browserProfile.isBlank()) browserProfile = "AUTO";
             if (minDelay == null || minDelay < 1) minDelay = 2;
             if (maxDelay == null || maxDelay < minDelay) maxDelay = Math.max(minDelay, 5);
+            if (idSelector == null) idSelector = "";
+            if (idPattern == null) idPattern = "";
+            if (paginationPattern == null) paginationPattern = "";
+            if (maxPages == null || maxPages < 1) maxPages = 1;
+            if (cityParam == null) cityParam = "";
+            if (maxPriceParam == null) maxPriceParam = "";
         }
 
         public ExtractionSelectors(String cards, String title, String price, String link, String city,
                                   String area, String rooms, String description, String image,
                                   String propertyType, String offerType) {
             this(cards, title, price, link, city, area, rooms, description, image, propertyType, offerType,
-                    Boolean.TRUE, "AUTO", 2, 5);
+                    Boolean.TRUE, "AUTO", 2, 5, "", "", "", 1, "", "");
+        }
+
+        public ExtractionSelectors(String cards, String title, String price, String link, String city,
+                                  String area, String rooms, String description, String image,
+                                  String propertyType, String offerType,
+                                  Boolean stealth, String browserProfile,
+                                  Integer minDelay, Integer maxDelay) {
+            this(cards, title, price, link, city, area, rooms, description, image, propertyType, offerType,
+                    stealth, browserProfile, minDelay, maxDelay, "", "", "", 1, "", "");
         }
     }
 
-    public record PreviewListing(String title, String city, String area, String rooms, String price,
-                                 String description, String url, String imageUrl) {}
+    public record PreviewListing(
+            String externalId,
+            String title,
+            String city,
+            String area,
+            String rooms,
+            String price,
+            String description,
+            String url,
+            String imageUrl
+    ) {
+        public PreviewListing(String title, String city, String area, String rooms, String price,
+                              String description, String url, String imageUrl) {
+            this("", title, city, area, rooms, price, description, url, imageUrl);
+        }
+    }
+
     public record ExtractionResult(List<PreviewListing> listings, Instant checkedAt) {}
-    public record Diagnostic(int status, String title, boolean robotsAllowed, int crawlDelaySeconds, String message) {}
+
+    public record Diagnostic(
+            int status,
+            String title,
+            boolean robotsAllowed,
+            int crawlDelaySeconds,
+            String message,
+            ExtractionSelectors suggestedSelectors,
+            List<PreviewListing> sampleListings,
+            String paginationSuggestion
+    ) {
+        public Diagnostic(int status, String title, boolean robotsAllowed, int crawlDelaySeconds, String message) {
+            this(status, title, robotsAllowed, crawlDelaySeconds, message, defaultSelectors(), List.of(), "");
+        }
+    }
+
     private static final class CrawlAccessException extends Exception {
         CrawlAccessException(String message) { super(message); }
     }

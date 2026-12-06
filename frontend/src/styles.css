@@ -432,6 +432,40 @@ td strong { color: #30433a; font-size: 11px; }
 .stealth-toggle { margin-top: 10px; padding: 9px 11px; border-radius: 6px; background: #f3f7f4; border: 1px solid #dce8df; }
 .checkbox-row { display: flex; align-items: flex-start; gap: 8px; font-size: 11px; color: #435b4c; cursor: pointer; line-height: 1.4; }
 .checkbox-row input { margin-top: 2px; }
+.modal-card.modal-wide { max-width: 1180px; width: 95vw; }
+.training-split { display: grid; grid-template-columns: 1.05fr 1fr; gap: 14px; min-height: 480px; max-height: 72vh; }
+.training-left-pane, .training-right-pane { display: flex; flex-direction: column; border-radius: 8px; overflow: hidden; background: #fbfdfb; border: 1px solid #e1e9e3; }
+.pane-header { display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; background: #f0f5f1; border-bottom: 1px solid #e1e9e3; }
+.pane-header h3 { margin: 0; font-size: 11px; font-weight: 700; color: #354e3d; display: flex; align-items: center; gap: 6px; }
+.pane-scroll { flex: 1 1 auto; overflow-y: auto; padding: 12px; }
+.badge-count { font-size: 9px; padding: 2px 6px; border-radius: 4px; background: #e3ede5; color: #2e593a; font-weight: 700; }
+.empty-preview-prompt { display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100%; min-height: 240px; padding: 24px; text-align: center; color: #879b8c; }
+.empty-preview-prompt p { margin: 8px 0 0 0; font-size: 11px; max-width: 260px; line-height: 1.4; }
+.preview-card-list { display: flex; flex-direction: column; gap: 9px; }
+.preview-listing-card { display: flex; gap: 10px; padding: 9px; background: #ffffff; border: 1px solid #e3ebe5; border-radius: 8px; box-shadow: 0 1px 3px rgba(0,0,0,0.03); }
+.preview-card-img { width: 92px; height: 70px; flex-shrink: 0; border-radius: 6px; overflow: hidden; background: #edf2ee; }
+.preview-card-img img { width: 100%; height: 100%; object-fit: cover; }
+.preview-card-img-placeholder { width: 92px; height: 70px; flex-shrink: 0; border-radius: 6px; background: #edf2ee; display: flex; align-items: center; justify-content: center; color: #9cb0a1; }
+.preview-card-content { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.preview-card-title-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 6px; }
+.preview-card-title { font-size: 11px; font-weight: 700; color: #1f3325; text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.preview-card-title:hover { text-decoration: underline; color: #295738; }
+.preview-card-id { font-size: 9px; padding: 1px 5px; background: #edf2ee; color: #44614d; border-radius: 4px; font-family: Consolas, monospace; white-space: nowrap; font-weight: 700; }
+.preview-card-badges { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin-top: 1px; }
+.preview-badge { font-size: 9px; padding: 2px 5px; border-radius: 4px; font-weight: 600; display: inline-flex; align-items: center; gap: 3px; }
+.preview-badge.price { background: #e6f3e8; color: #2a683b; font-weight: 800; }
+.preview-badge.city { background: #f1f4f8; color: #385570; }
+.preview-badge.rooms { background: #f7f3e8; color: #7a6328; }
+.preview-badge.area { background: #f4edf7; color: #633b7a; }
+.preview-card-desc { margin: 2px 0 0 0; font-size: 10px; color: #637568; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.preview-card-url { font-size: 9px; color: #8c9c90; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.training-section-title { font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: .5px; color: #415e4b; margin: 12px 0 6px 0; padding-bottom: 3px; border-bottom: 1px solid #e6ede7; display: flex; align-items: center; gap: 5px; }
+.training-section-help { font-size: 10px; color: #6d8072; margin: 0 0 7px 0; line-height: 1.35; }
+.auto-analysis-banner { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 11px; padding: 9px 12px; border-radius: 8px; color: #3b5a45; background: #eef6f0; border: 1px solid #d4e7d8; }
+.auto-analysis-banner p { margin: 0; font-size: 10px; line-height: 1.4; }
+@media (max-width: 900px) {
+  .training-split { grid-template-columns: 1fr; max-height: none; }
+}
 @media (max-width: 480px) {
   .training-grid { grid-template-columns: 1fr; }
   .training-actions .button { flex: 1 1 auto; }

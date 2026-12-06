@@ -86,7 +86,7 @@ public class JobScheduler {
             }
             try {
                 ExtractionSelectors selectors = objectMapper.readValue(source.selectors(), ExtractionSelectors.class);
-                List<PreviewListing> listings = crawler.extract(source.baseUrl(), selectors).listings();
+                List<PreviewListing> listings = crawler.extractAllPages(source.baseUrl(), selectors);
                 for (PreviewListing listing : listings) saveListing(source.id(), selectors, listing);
                 counts.put(source.name(), listings.size());
                 successfulSources++;
@@ -200,7 +200,10 @@ public class JobScheduler {
         BigDecimal price = numeric(listing.price());
         BigDecimal area = numeric(listing.area());
         String title = listing.title().length() > 500 ? listing.title().substring(0, 500) : listing.title();
-        String externalId = listing.url().length() > 1000 ? listing.url().substring(0, 1000) : listing.url();
+        String externalId = (listing.externalId() != null && !listing.externalId().isBlank())
+                ? listing.externalId()
+                : CrawlerService.deriveExternalId(listing.url(), null, selectors.idSelector(), selectors.idPattern());
+        if (externalId.length() > 1000) externalId = externalId.substring(0, 1000);
         jdbc.update("""
                 INSERT INTO rw_listings(source_id,external_id,title,city,property_type,offer_type,price,currency,
                                        area_m2,rooms,description,url,image_url,fetched_at)

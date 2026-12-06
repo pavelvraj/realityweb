@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   Activity, ArrowLeft, ArrowRight, Bell, Building2, Check, ChevronDown, ChevronLeft,
-  ChevronRight, CircleHelp, Clipboard, Clock3, Database, Download, Globe2, Home,
-  KeyRound, Languages, LayoutDashboard, LogOut, Mail, Menu, Plus, Search, Settings2,
+  ChevronRight, CircleHelp, Clipboard, Clock3, Database, Download, Eye, Globe2, Home,
+  Image, KeyRound, Languages, LayoutDashboard, LogOut, Mail, MapPin, Menu, Plus, Search, Settings2,
   ShieldCheck, SlidersHorizontal, Sparkles, Users, X,
 } from "lucide-react";
-import { api, queryString, setCsrfToken, type BootstrapStatus, type Language, type Listing, type Role, type Run, type Source, type UserSession } from "./api";
+import { api, queryString, setCsrfToken, type BootstrapStatus, type DiagnosticResult, type Language, type Listing, type PreviewListing, type Role, type Run, type Source, type UserSession } from "./api";
 
 type Screen = "search" | "user-jobs" | "admin";
 type AdminTab = "settings" | "sources" | "definitions" | "downloads" | "users" | "user-runs";
@@ -643,6 +643,12 @@ type SourceSelectors = {
   browserProfile: string;
   minDelay: number;
   maxDelay: number;
+  idSelector: string;
+  idPattern: string;
+  paginationPattern: string;
+  maxPages: number;
+  cityParam: string;
+  maxPriceParam: string;
 };
 
 function TrainingModal({ source, language, close, onSaved }: { source: Source; language: Language; close: () => void; onSaved: () => void }) {
@@ -651,6 +657,9 @@ function TrainingModal({ source, language, close, onSaved }: { source: Source; l
       cards: "", title: "", price: "", link: "", city: "", area: "", rooms: "", description: "", image: "",
       propertyType: "BYT", offerType: "PRODEJ",
       stealth: true, browserProfile: "AUTO", minDelay: 2, maxDelay: 5,
+      idSelector: "", idPattern: "",
+      paginationPattern: "", maxPages: 1,
+      cityParam: "", maxPriceParam: "",
     };
     if (source.selectors) {
       try {
@@ -661,34 +670,62 @@ function TrainingModal({ source, language, close, onSaved }: { source: Source; l
     return base;
   });
   const [diagnostic, setDiagnostic] = useState("");
-  const [preview, setPreview] = useState<{ title: string; city: string; area: string; rooms: string; price: string; url: string; imageUrl: string }[]>([]);
+  const [preview, setPreview] = useState<PreviewListing[]>([]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const set = <K extends keyof SourceSelectors>(key: K, value: SourceSelectors[K]) => setSelectors((current: SourceSelectors) => ({ ...current, [key]: value }));
-  const setNum = (key: "minDelay" | "maxDelay", value: string) => {
+  const cs = language === "cs";
+
+  const set = <K extends keyof SourceSelectors>(key: K, value: SourceSelectors[K]) =>
+    setSelectors((current: SourceSelectors) => ({ ...current, [key]: value }));
+
+  const setNum = (key: "minDelay" | "maxDelay" | "maxPages", value: string) => {
     const num = parseInt(value, 10);
-    setSelectors((current: SourceSelectors) => ({ ...current, [key]: Number.isNaN(num) ? 2 : Math.max(1, Math.min(60, num)) }));
+    const minVal = 1;
+    const maxVal = key === "maxPages" ? 10 : 60;
+    setSelectors((current: SourceSelectors) => ({ ...current, [key]: Number.isNaN(num) ? minVal : Math.max(minVal, Math.min(maxVal, num)) }));
   };
-  async function diagnose() {
+
+  async function runAnalysis() {
     setBusy(true); setError(""); setDiagnostic("");
     try {
-      const result = await api<{ status: number; title: string; robotsAllowed: boolean; message: string }>(
-        "admin/sources/" + source.id + "/diagnose", { method: "POST", body: "{}" });
+      const result = await api<DiagnosticResult>("admin/sources/" + source.id + "/diagnose", {
+        method: "POST",
+        body: JSON.stringify(selectors),
+      });
       setDiagnostic(result.message + (result.title ? " · " + result.title : ""));
-    } catch (cause) { setError((cause as Error).message); }
-    finally { setBusy(false); }
+      if (result.suggestedSelectors) {
+        setSelectors((current) => ({
+          ...current,
+          ...(result.suggestedSelectors as Partial<SourceSelectors>),
+        }));
+      }
+      if (result.sampleListings && result.sampleListings.length > 0) {
+        setPreview(result.sampleListings);
+      }
+    } catch (cause) {
+      setError((cause as Error).message);
+    } finally {
+      setBusy(false);
+    }
   }
+
   async function loadPreview() {
-    setBusy(true); setError(""); setPreview([]);
+    setBusy(true); setError("");
     try {
-      const rows = await api<typeof preview>("admin/sources/" + source.id + "/preview", {
+      const rows = await api<PreviewListing[]>("admin/sources/" + source.id + "/preview", {
         method: "POST", body: JSON.stringify(selectors),
       });
       setPreview(rows);
-      if (!rows.length) setError(language === "cs" ? "Selektory nenašly žádné karty. Upravte je a zkuste náhled znovu." : "No cards matched these selectors. Adjust them and preview again.");
-    } catch (cause) { setError((cause as Error).message); }
-    finally { setBusy(false); }
+      if (!rows.length) {
+        setError(cs ? "Selektory nenašly žádné karty. Upravte je a zkuste náhled znovu." : "No cards matched these selectors. Adjust them and preview again.");
+      }
+    } catch (cause) {
+      setError((cause as Error).message);
+    } finally {
+      setBusy(false);
+    }
   }
+
   async function saveTraining() {
     setBusy(true); setError("");
     try {
@@ -696,36 +733,145 @@ function TrainingModal({ source, language, close, onSaved }: { source: Source; l
         method: "POST", body: JSON.stringify({ selectors, confirmed: true }),
       });
       onSaved();
-    } catch (cause) { setError((cause as Error).message); }
-    finally { setBusy(false); }
+    } catch (cause) {
+      setError((cause as Error).message);
+    } finally {
+      setBusy(false);
+    }
   }
-  const cs = language === "cs";
-  return <Modal title={(cs ? "Zaučení extrakce · " : "Train extraction · ") + source.name} close={close}>
-    <div className="training-intro"><span className="settings-icon"><Sparkles size={17} /></span><p>{cs ? "Ověřte přístup, zadejte CSS selektory a nastavte maskování automatizace před aktivací zdroje." : "Check access, enter CSS selectors, and configure automation masking before enabling this source."}</p></div>
-    <div className="training-diagnose"><button className="button button-secondary button-small" disabled={busy} onClick={() => void diagnose()}><Activity size={14} />{cs ? "Spustit diagnostiku" : "Run diagnostics"}</button>{diagnostic && <span className="diagnostic-result"><Check size={14} />{diagnostic}</span>}</div>
-    <div className="training-grid">
-      <Field label={cs ? "Karty nabídek · CSS" : "Listing cards · CSS"} value={selectors.cards} onChange={(v) => set("cards", v)} placeholder=".property-card" />
-      <Field label={cs ? "Název · CSS" : "Title · CSS"} value={selectors.title} onChange={(v) => set("title", v)} placeholder="h2 a" />
-      <Field label={cs ? "Cena · CSS" : "Price · CSS"} value={selectors.price} onChange={(v) => set("price", v)} placeholder=".price" />
-      <Field label={cs ? "Odkaz · CSS" : "Link · CSS"} value={selectors.link} onChange={(v) => set("link", v)} placeholder="a.details" />
-      <Field label={cs ? "Město · CSS" : "City · CSS"} value={selectors.city} onChange={(v) => set("city", v)} placeholder=".location" />
-      <Field label={cs ? "Plocha · CSS" : "Area · CSS"} value={selectors.area} onChange={(v) => set("area", v)} placeholder=".area" />
-      <Field label={cs ? "Dispozice · CSS" : "Rooms · CSS"} value={selectors.rooms} onChange={(v) => set("rooms", v)} placeholder=".layout" />
-      <Field label={cs ? "Obrázek · CSS" : "Image · CSS"} value={selectors.image} onChange={(v) => set("image", v)} placeholder="img" />
-      <label className="field"><span>{cs ? "Typ nemovitosti" : "Property type"}</span><select value={selectors.propertyType} onChange={(event) => set("propertyType", event.target.value)}><option value="BYT">{cs ? "Byt" : "Apartment"}</option><option value="DUM">{cs ? "Dům" : "House"}</option><option value="POZEMEK">{cs ? "Pozemek" : "Land"}</option></select></label>
-      <label className="field"><span>{cs ? "Typ nabídky" : "Offer type"}</span><select value={selectors.offerType} onChange={(event) => set("offerType", event.target.value)}><option value="PRODEJ">{cs ? "Prodej" : "Sale"}</option><option value="PRONAJEM">{cs ? "Pronájem" : "Rent"}</option></select></label>
-      <label className="field"><span>{cs ? "Profil prohlížeče" : "Browser profile"}</span><select value={selectors.browserProfile} onChange={(event) => set("browserProfile", event.target.value)}><option value="AUTO">{cs ? "Automatická rotace profilů" : "Automatic profile rotation"}</option><option value="CHROME">Google Chrome (Windows)</option><option value="FIREFOX">Mozilla Firefox (Windows)</option><option value="EDGE">Microsoft Edge (Windows)</option><option value="SAFARI">Apple Safari (macOS)</option></select></label>
-      <div className="delay-fields">
-        <label className="field field-compact"><span>{cs ? "Min. prodleva (s)" : "Min delay (s)"}</span><input type="number" min="1" max="60" value={selectors.minDelay} onChange={(e) => setNum("minDelay", e.target.value)} /></label>
-        <label className="field field-compact"><span>{cs ? "Max. váhání (s)" : "Max delay (s)"}</span><input type="number" min="1" max="60" value={selectors.maxDelay} onChange={(e) => setNum("maxDelay", e.target.value)} /></label>
+
+  useEffect(() => {
+    if (!source.selectors || source.selectors === "{}" || source.selectors.trim() === "") {
+      void runAnalysis();
+    } else {
+      void loadPreview();
+    }
+  }, []);
+
+  return <Modal title={(cs ? "Průvodce učením extrakce · " : "Extraction Training Wizard · ") + source.name} close={close} wide>
+    <div className="training-split">
+      {/* LEVÝ PANEL: NÁHLED POLOŽEK ZE STRÁNKY */}
+      <div className="training-left-pane">
+        <div className="pane-header">
+          <h3><Eye size={15} /> {cs ? "Náhled položek ze stránky" : "Extracted Items Preview"}</h3>
+          <span className="badge-count">{preview.length} {cs ? "nabídek" : "listings"}</span>
+        </div>
+        <div className="pane-scroll">
+          {preview.length === 0 ? (
+            <div className="empty-preview-prompt">
+              <Sparkles size={28} />
+              <p>{cs ? "Spusťte automatickou analýzu vpravo pro automatické zjištění nabídek z webu." : "Run automatic analysis on the right to detect listings from the website."}</p>
+            </div>
+          ) : (
+            <div className="preview-card-list">
+              {preview.map((item, idx) => (
+                <div key={idx} className="preview-listing-card">
+                  {item.imageUrl ? (
+                    <div className="preview-card-img"><img src={item.imageUrl} alt={item.title} /></div>
+                  ) : (
+                    <div className="preview-card-img-placeholder"><Image size={18} /></div>
+                  )}
+                  <div className="preview-card-content">
+                    <div className="preview-card-title-row">
+                      <a href={item.url} target="_blank" rel="noopener noreferrer" className="preview-card-title" title={item.title}>
+                        {item.title || (cs ? "Bez názvu" : "Untitled")}
+                      </a>
+                      {item.externalId && <span className="preview-card-id" title={cs ? "Unikátní ID serveru" : "Server Unique ID"}>ID: {item.externalId}</span>}
+                    </div>
+                    <div className="preview-card-badges">
+                      {item.price && <span className="preview-badge price">{item.price}</span>}
+                      {item.city && <span className="preview-badge city"><MapPin size={10} /> {item.city}</span>}
+                      {item.rooms && <span className="preview-badge rooms">{item.rooms}</span>}
+                      {item.area && <span className="preview-badge area">{item.area}</span>}
+                    </div>
+                    {item.description && <p className="preview-card-desc">{item.description}</p>}
+                    <div className="preview-card-url"><small>{item.url}</small></div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* PRAVÝ PANEL: ANALÝZA & PARAMETRY S MOŽNOSTÍ ÚPRAVY */}
+      <div className="training-right-pane">
+        <div className="pane-header">
+          <h3><SlidersHorizontal size={15} /> {cs ? "Analýza a parametry extrakce" : "Analysis & Extraction Config"}</h3>
+          <button className="button button-secondary button-small" disabled={busy} onClick={() => void runAnalysis()}>
+            <Sparkles size={13} />
+            {busy ? (cs ? "Analyzuji…" : "Analyzing…") : (cs ? "Auto-analýza" : "Auto-analysis")}
+          </button>
+        </div>
+        <div className="pane-scroll">
+          {diagnostic && (
+            <div className="auto-analysis-banner">
+              <Check size={16} />
+              <p>{diagnostic}</p>
+            </div>
+          )}
+
+          <div className="training-section-title"><Sparkles size={13} /> {cs ? "CSS selektory nabídek a údajů" : "CSS Card & Field Selectors"}</div>
+          <p className="training-section-help">{cs ? "Automaticky identifikované selektory. Položky můžete upravit." : "Auto-detected CSS selectors. You can edit any field."}</p>
+          <div className="training-grid">
+            <Field label={cs ? "Karty nabídek · CSS" : "Listing cards · CSS"} value={selectors.cards} onChange={(v) => set("cards", v)} placeholder=".property-card" />
+            <Field label={cs ? "Název nabídky · CSS" : "Title · CSS"} value={selectors.title} onChange={(v) => set("title", v)} placeholder="h2 a" />
+            <Field label={cs ? "Cena · CSS" : "Price · CSS"} value={selectors.price} onChange={(v) => set("price", v)} placeholder=".price" />
+            <Field label={cs ? "Odkaz na detail · CSS" : "Link · CSS"} value={selectors.link} onChange={(v) => set("link", v)} placeholder="a.details" hint={cs ? "Prázdné = karta sama je odkaz" : "Empty = card itself is link"} />
+            <Field label={cs ? "Město / Lokalita · CSS" : "City · CSS"} value={selectors.city} onChange={(v) => set("city", v)} placeholder=".location" />
+            <Field label={cs ? "Plocha · CSS" : "Area · CSS"} value={selectors.area} onChange={(v) => set("area", v)} placeholder=".area" />
+            <Field label={cs ? "Dispozice · CSS" : "Rooms · CSS"} value={selectors.rooms} onChange={(v) => set("rooms", v)} placeholder=".layout" />
+            <Field label={cs ? "Obrázek · CSS" : "Image · CSS"} value={selectors.image} onChange={(v) => set("image", v)} placeholder="img" />
+            <Field label={cs ? "Popis nabídky · CSS" : "Description · CSS"} value={selectors.description} onChange={(v) => set("description", v)} placeholder="p.desc" />
+            <label className="field"><span>{cs ? "Typ nemovitosti" : "Property type"}</span><select value={selectors.propertyType} onChange={(event) => set("propertyType", event.target.value)}><option value="BYT">{cs ? "Byt" : "Apartment"}</option><option value="DUM">{cs ? "Dům" : "House"}</option><option value="POZEMEK">{cs ? "Pozemek" : "Land"}</option></select></label>
+            <label className="field"><span>{cs ? "Typ nabídky" : "Offer type"}</span><select value={selectors.offerType} onChange={(event) => set("offerType", event.target.value)}><option value="PRODEJ">{cs ? "Prodej" : "Sale"}</option><option value="PRONAJEM">{cs ? "Pronájem" : "Rent"}</option></select></label>
+          </div>
+
+          <div className="training-section-title"><KeyRound size={13} /> {cs ? "Unikátní ID nabídky (serverová logika)" : "Unique Listing ID (Server Logic)"}</div>
+          <p className="training-section-help">{cs ? "Logika pro identifikaci stejné nabídky při dalších bězích, aby se nabídky při změnách nezdvojovaly, ale aktualizovaly." : "Logic to identify identical listings across runs to update rather than duplicate."}</p>
+          <div className="training-grid">
+            <Field label={cs ? "Atribut ID na kartě" : "Card ID Attribute"} value={selectors.idSelector} onChange={(v) => set("idSelector", v)} placeholder="data-id nebo id" hint={cs ? "Např. data-id, data-item-id" : "E.g. data-id, data-item-id"} />
+            <Field label={cs ? "Regex vzor ID z URL" : "URL ID Regex Pattern"} value={selectors.idPattern} onChange={(v) => set("idPattern", v)} placeholder="/inzerat/(\d+)" hint={cs ? "Např. [?&]id=(\\d+) nebo /detail/(\\w+)" : "E.g. [?&]id=(\\d+)"} />
+          </div>
+
+          <div className="training-section-title"><Download size={13} /> {cs ? "Stránkování a procházení výsledků" : "Pagination & Result Traversal"}</div>
+          <p className="training-section-help">{cs ? "Nastavení pro procházení více stránek a filtrování nabídek." : "Settings for traversing multiple pages and filtering."}</p>
+          <div className="training-grid">
+            <Field label={cs ? "Šablona stránkování URL" : "Pagination URL Pattern"} value={selectors.paginationPattern} onChange={(v) => set("paginationPattern", v)} placeholder="?page={page} nebo &strana={page}" hint={cs ? "Obsahuje parametr {page}" : "Contains {page} placeholder"} />
+            <label className="field"><span>{cs ? "Max. počet stránek ke stažení" : "Max pages to crawl"}</span><input type="number" min="1" max="10" value={selectors.maxPages} onChange={(e) => setNum("maxPages", e.target.value)} /></label>
+            <Field label={cs ? "Parametr filtru pro město" : "City filter parameter"} value={selectors.cityParam} onChange={(v) => set("cityParam", v)} placeholder="mesto nebo city" />
+            <Field label={cs ? "Parametr filtru pro max. cenu" : "Max price parameter"} value={selectors.maxPriceParam} onChange={(v) => set("maxPriceParam", v)} placeholder="cena_do nebo max_price" />
+          </div>
+
+          <div className="training-section-title"><ShieldCheck size={13} /> {cs ? "Maskování automatizace & Anti-bot" : "Automation Masking & Anti-bot"}</div>
+          <div className="training-grid">
+            <label className="field"><span>{cs ? "Profil prohlížeče" : "Browser profile"}</span><select value={selectors.browserProfile} onChange={(event) => set("browserProfile", event.target.value)}><option value="AUTO">{cs ? "Automatická rotace profilů" : "Automatic profile rotation"}</option><option value="CHROME">Google Chrome (Windows)</option><option value="FIREFOX">Mozilla Firefox (Windows)</option><option value="EDGE">Microsoft Edge (Windows)</option><option value="SAFARI">Apple Safari (macOS)</option></select></label>
+            <div className="delay-fields">
+              <label className="field field-compact"><span>{cs ? "Min. prodleva (s)" : "Min delay (s)"}</span><input type="number" min="1" max="60" value={selectors.minDelay} onChange={(e) => setNum("minDelay", e.target.value)} /></label>
+              <label className="field field-compact"><span>{cs ? "Max. váhání (s)" : "Max delay (s)"}</span><input type="number" min="1" max="60" value={selectors.maxDelay} onChange={(e) => setNum("maxDelay", e.target.value)} /></label>
+            </div>
+          </div>
+          <div className="stealth-toggle">
+            <label className="checkbox-row"><input type="checkbox" checked={selectors.stealth} onChange={(e) => set("stealth", e.target.checked)} /><span>{cs ? "Maskování automatizace a ochrana proti blokaci (User-Agent, Client Hints, rotace refereru, cookies, simulace váhání)" : "Automation masking and anti-bot evasion (User-Agent, Client Hints, referer rotation, cookies, human hesitation)"}</span></label>
+          </div>
+
+          {error && <div className="form-error"><CircleHelp size={15} />{error}</div>}
+        </div>
       </div>
     </div>
-    <div className="stealth-toggle">
-      <label className="checkbox-row"><input type="checkbox" checked={selectors.stealth} onChange={(e) => set("stealth", e.target.checked)} /><span>{cs ? "Maskování automatizace a ochrana proti blokaci (User-Agent, Client Hints, rotace refereru, ukládání cookies, simulace váhání)" : "Automation masking and anti-bot evasion (User-Agent, Client Hints, referer rotation, cookie persistence, human hesitation)"}</span></label>
+
+    <div className="modal-actions training-actions">
+      <button className="button button-quiet" onClick={close}>{cs ? "Zavřít" : "Close"}</button>
+      <span className="controls-spacer" />
+      <button className="button button-secondary" disabled={busy || !selectors.cards} onClick={() => void loadPreview()}>
+        <Eye size={14} />
+        {busy ? t(language, "loading") : (cs ? "Aktualizovat náhled" : "Refresh Preview")}
+      </button>
+      <button className="button button-primary" disabled={busy || preview.length === 0} onClick={() => void saveTraining()}>
+        {cs ? "Potvrdit a naučit web" : "Confirm and train website"}
+        <Check size={15} />
+      </button>
     </div>
-    {preview.length > 0 && <div className="preview-results"><strong>{cs ? "Náhled" : "Preview"} · {preview.length}</strong>{preview.slice(0, 5).map((item, index) => <div key={item.url + index}><span>{item.title}</span><small>{item.city} · {item.price}</small></div>)}</div>}
-    {error && <div className="form-error"><CircleHelp size={15} />{error}</div>}
-    <div className="modal-actions training-actions"><button className="button button-quiet" onClick={close}>{cs ? "Zavřít" : "Close"}</button><span className="controls-spacer" /><button className="button button-secondary" disabled={busy || !selectors.cards || !selectors.title} onClick={() => void loadPreview()}>{busy ? t(language, "loading") : t(language, "preview")}</button><button className="button button-primary" disabled={busy || preview.length === 0} onClick={() => void saveTraining()}>{cs ? "Potvrdit a aktivovat" : "Confirm and activate"}<Check size={15} /></button></div>
   </Modal>;
 }
 
@@ -878,9 +1024,9 @@ function Field({ label, value, onChange, type = "text", placeholder, hint, compa
   return <label className={"field " + (compact ? "field-compact" : "")}><span>{label}</span><input type={type} value={value} onChange={(event) => onChange(event.target.value)} placeholder={placeholder} required={required} autoComplete={autoComplete} inputMode={inputMode} />{hint && <small className="field-hint">{hint}</small>}</label>;
 }
 
-function Modal({ title, children, close }: { title: string; children: React.ReactNode; close: () => void }) {
+function Modal({ title, children, close, wide }: { title: string; children: React.ReactNode; close: () => void; wide?: boolean }) {
   useEffect(() => { function onKey(event: KeyboardEvent) { if (event.key === "Escape") close(); } window.addEventListener("keydown", onKey); return () => window.removeEventListener("keydown", onKey); }, [close]);
-  return <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) close(); }}><section className="modal-card" role="dialog" aria-modal="true" aria-label={title}><header className="modal-header"><h2>{title}</h2><button className="icon-button" aria-label="Zavřít" onClick={close}><X size={18} /></button></header><div className="modal-body">{children}</div></section></div>;
+  return <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) close(); }}><section className={"modal-card" + (wide ? " modal-wide" : "")} role="dialog" aria-modal="true" aria-label={title}><header className="modal-header"><h2>{title}</h2><button className="icon-button" aria-label="Zavřít" onClick={close}><X size={18} /></button></header><div className="modal-body">{children}</div></section></div>;
 }
 
 function StatusBadge({ state, language }: { state: string; language: Language }) {

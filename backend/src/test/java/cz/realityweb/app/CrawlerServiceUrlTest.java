@@ -70,4 +70,72 @@ class CrawlerServiceUrlTest {
         Document regularDoc = Jsoup.parse("<html><head><title>Prodej bytu 3+kk, Praha</title></head><body><div class=\"property-card\"><h1>Byt</h1></div></body></html>");
         assertFalse(CrawlerService.isBotChallenge(regularDoc));
     }
+
+    @Test
+    void autoDetectsSelectorsFromRealEstateHtml() {
+        String html = """
+                <html>
+                <head><title>Prodej bytů Praha - Reality Portál</title></head>
+                <body>
+                  <div class="results-list">
+                    <div class="property-card" data-id="109283">
+                      <h2><a href="/inzerat/109283-prodej-bytu-3kk-praha" class="title">Prodej bytu 3+kk 78 m²</a></h2>
+                      <span class="price">6 500 000 Kč</span>
+                      <span class="locality">Praha 4 - Nusle</span>
+                      <span class="area">78 m²</span>
+                      <span class="rooms">3+kk</span>
+                      <img src="/img/109283.jpg" class="photo" alt="Foto bytu" />
+                      <p class="description">Krásný slunný byt po kompletní rekonstrukci s lodžií.</p>
+                    </div>
+                    <div class="property-card" data-id="109284">
+                      <h2><a href="/inzerat/109284-prodej-bytu-2kk-praha" class="title">Prodej bytu 2+kk 52 m²</a></h2>
+                      <span class="price">4 800 000 Kč</span>
+                      <span class="locality">Praha 10 - Vršovice</span>
+                      <span class="area">52 m²</span>
+                      <span class="rooms">2+kk</span>
+                      <img src="/img/109284.jpg" class="photo" alt="Foto bytu" />
+                      <p class="description">Útulný byt ve 3. patře cihlového domu.</p>
+                    </div>
+                  </div>
+                  <div class="pagination">
+                    <a href="/reality?page=2">Další</a>
+                  </div>
+                </body>
+                </html>
+                """;
+        Document doc = Jsoup.parse(html, "https://reality.example.com/byty-praha");
+        CrawlerService.ExtractionSelectors detected = crawler.autoDetectSelectors(doc, java.net.URI.create("https://reality.example.com/byty-praha"));
+
+        assertEquals(".property-card", detected.cards());
+        assertTrue(detected.title().contains("h2") || detected.title().contains("title"));
+        assertTrue(detected.price().contains("price"));
+        assertEquals("data-id", detected.idSelector());
+        assertEquals("?page={page}", detected.paginationPattern());
+        assertEquals("BYT", detected.propertyType());
+        assertEquals("PRODEJ", detected.offerType());
+    }
+
+    @Test
+    void derivesServerUniqueIdFromAttributesAndUrlPatterns() {
+        // From card attribute
+        var card = Jsoup.parse("<div class=\"card\" data-id=\"EST-98721\"><a href=\"/detail/random-slug\">Link</a></div>").selectFirst(".card");
+        assertEquals("EST-98721", CrawlerService.deriveExternalId("https://example.com/detail/random-slug", card, "data-id", ""));
+
+        // From query parameter id=12345
+        assertEquals("12345", CrawlerService.deriveExternalId("https://example.com/inzerce?id=12345&utm_source=fb", null, "", ""));
+
+        // From inzerat path segment
+        assertEquals("78910", CrawlerService.deriveExternalId("https://example.com/inzerat/78910-prodej-bytu", null, "", ""));
+
+        // From trailing numeric ID before .html
+        assertEquals("456789", CrawlerService.deriveExternalId("https://example.com/nemovitosti/dum-praha-456789.html", null, "", ""));
+    }
+
+    @Test
+    void buildsMultiPageUrlsCorrectly() {
+        assertEquals("https://example.com/reality", CrawlerService.buildPageUrl("https://example.com/reality", "?page={page}", 1));
+        assertEquals("https://example.com/reality?page=2", CrawlerService.buildPageUrl("https://example.com/reality", "?page={page}", 2));
+        assertEquals("https://example.com/reality?typ=byty&page=3", CrawlerService.buildPageUrl("https://example.com/reality?typ=byty", "?page={page}", 3));
+        assertEquals("https://example.com/reality/strana-4/", CrawlerService.buildPageUrl("https://example.com/reality", "/strana-{page}/", 4));
+    }
 }

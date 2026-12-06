@@ -108,9 +108,8 @@ public class AdminController {
         if (!request.confirmed()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Potvrďte konfiguraci extrakce.");
         if (request.selectors() == null || request.selectors().cards() == null
                 || request.selectors().cards().isBlank() || request.selectors().title() == null
-                || request.selectors().title().isBlank() || request.selectors().link() == null
-                || request.selectors().link().isBlank()) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Vyplňte selektor karty, názvu a odkazu.");
+                || request.selectors().title().isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Vyplňte selektor karty a názvu.");
         }
         List<CrawlerService.PreviewListing> preview = crawler.preview(findSource(id).baseUrl(), request.selectors());
         if (preview.isEmpty()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Selektory nevrátily žádné nabídky.");
