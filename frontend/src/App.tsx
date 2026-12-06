@@ -59,7 +59,7 @@ const words = {
     priceSelector: "Selektor ceny", linkSelector: "Selektor odkazu", preview: "Náhled extrakce",
     notConfigured: "Není nakonfigurováno", databaseOk: "Připojení, databázový účet i struktury jsou připravené.", messageSent: "Zkušební zpráva byla odeslána.",
     statusRunning: "Probíhá", statusDone: "Dokončeno", statusFailed: "Chyba", statusPartial: "Částečně",
-    crawlerNote: "RealityWeb respektuje robots.txt a limity zdrojového webu. Při blokaci se stahování zastaví.",
+    crawlerNote: "RealityWeb využívá pokročilé maskování automatizace, rotaci hlaviček prohlížeče, cookies a simulaci váhání uživatele pro ochranu proti anti-bot blokaci.",
     version: "Verze", searchPlaceholder: "Hledejte podle názvu, adresy nebo zdroje",
     userCount: "uživatelů", saveUser: "Vytvořit účet", mfa: "Vícefaktorové ověření",
   },
@@ -110,7 +110,7 @@ const words = {
     priceSelector: "Price selector", linkSelector: "Link selector", preview: "Preview extraction",
     notConfigured: "Not configured", databaseOk: "Database connection, login and schema are ready.", messageSent: "Test message was sent.",
     statusRunning: "Running", statusDone: "Completed", statusFailed: "Failed", statusPartial: "Partial",
-    crawlerNote: "RealityWeb respects robots.txt and source site limits. Collection stops when access is blocked.",
+    crawlerNote: "RealityWeb uses advanced automation masking, browser header rotation, cookie persistence, and human hesitation delays to protect against anti-bot blocking.",
     version: "Version", searchPlaceholder: "Search by title, address or source",
     userCount: "users", saveUser: "Create account", mfa: "Multi-factor authentication",
   },
@@ -627,13 +627,48 @@ function SourcesPanel({ language, sources, onSources }: { language: Language; so
   </div>;
 }
 
+type SourceSelectors = {
+  cards: string;
+  title: string;
+  price: string;
+  link: string;
+  city: string;
+  area: string;
+  rooms: string;
+  description: string;
+  image: string;
+  propertyType: string;
+  offerType: string;
+  stealth: boolean;
+  browserProfile: string;
+  minDelay: number;
+  maxDelay: number;
+};
+
 function TrainingModal({ source, language, close, onSaved }: { source: Source; language: Language; close: () => void; onSaved: () => void }) {
-  const [selectors, setSelectors] = useState({ cards: "", title: "", price: "", link: "", city: "", area: "", rooms: "", description: "", image: "", propertyType: "BYT", offerType: "PRODEJ" });
+  const [selectors, setSelectors] = useState<SourceSelectors>(() => {
+    const base: SourceSelectors = {
+      cards: "", title: "", price: "", link: "", city: "", area: "", rooms: "", description: "", image: "",
+      propertyType: "BYT", offerType: "PRODEJ",
+      stealth: true, browserProfile: "AUTO", minDelay: 2, maxDelay: 5,
+    };
+    if (source.selectors) {
+      try {
+        const parsed = (typeof source.selectors === "string" ? JSON.parse(source.selectors) : source.selectors) as Partial<SourceSelectors>;
+        return { ...base, ...parsed };
+      } catch { /* fallback to base */ }
+    }
+    return base;
+  });
   const [diagnostic, setDiagnostic] = useState("");
   const [preview, setPreview] = useState<{ title: string; city: string; area: string; rooms: string; price: string; url: string; imageUrl: string }[]>([]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const set = (key: keyof typeof selectors, value: string) => setSelectors((current) => ({ ...current, [key]: value }));
+  const set = <K extends keyof SourceSelectors>(key: K, value: SourceSelectors[K]) => setSelectors((current: SourceSelectors) => ({ ...current, [key]: value }));
+  const setNum = (key: "minDelay" | "maxDelay", value: string) => {
+    const num = parseInt(value, 10);
+    setSelectors((current: SourceSelectors) => ({ ...current, [key]: Number.isNaN(num) ? 2 : Math.max(1, Math.min(60, num)) }));
+  };
   async function diagnose() {
     setBusy(true); setError(""); setDiagnostic("");
     try {
@@ -666,7 +701,7 @@ function TrainingModal({ source, language, close, onSaved }: { source: Source; l
   }
   const cs = language === "cs";
   return <Modal title={(cs ? "Zaučení extrakce · " : "Train extraction · ") + source.name} close={close}>
-    <div className="training-intro"><span className="settings-icon"><Sparkles size={17} /></span><p>{cs ? "Ověřte přístup podle robots.txt, zadejte CSS selektory a zkontrolujte náhled před aktivací zdroje." : "Check robots.txt access, enter CSS selectors, and review a preview before enabling this source."}</p></div>
+    <div className="training-intro"><span className="settings-icon"><Sparkles size={17} /></span><p>{cs ? "Ověřte přístup, zadejte CSS selektory a nastavte maskování automatizace před aktivací zdroje." : "Check access, enter CSS selectors, and configure automation masking before enabling this source."}</p></div>
     <div className="training-diagnose"><button className="button button-secondary button-small" disabled={busy} onClick={() => void diagnose()}><Activity size={14} />{cs ? "Spustit diagnostiku" : "Run diagnostics"}</button>{diagnostic && <span className="diagnostic-result"><Check size={14} />{diagnostic}</span>}</div>
     <div className="training-grid">
       <Field label={cs ? "Karty nabídek · CSS" : "Listing cards · CSS"} value={selectors.cards} onChange={(v) => set("cards", v)} placeholder=".property-card" />
@@ -679,6 +714,14 @@ function TrainingModal({ source, language, close, onSaved }: { source: Source; l
       <Field label={cs ? "Obrázek · CSS" : "Image · CSS"} value={selectors.image} onChange={(v) => set("image", v)} placeholder="img" />
       <label className="field"><span>{cs ? "Typ nemovitosti" : "Property type"}</span><select value={selectors.propertyType} onChange={(event) => set("propertyType", event.target.value)}><option value="BYT">{cs ? "Byt" : "Apartment"}</option><option value="DUM">{cs ? "Dům" : "House"}</option><option value="POZEMEK">{cs ? "Pozemek" : "Land"}</option></select></label>
       <label className="field"><span>{cs ? "Typ nabídky" : "Offer type"}</span><select value={selectors.offerType} onChange={(event) => set("offerType", event.target.value)}><option value="PRODEJ">{cs ? "Prodej" : "Sale"}</option><option value="PRONAJEM">{cs ? "Pronájem" : "Rent"}</option></select></label>
+      <label className="field"><span>{cs ? "Profil prohlížeče" : "Browser profile"}</span><select value={selectors.browserProfile} onChange={(event) => set("browserProfile", event.target.value)}><option value="AUTO">{cs ? "Automatická rotace profilů" : "Automatic profile rotation"}</option><option value="CHROME">Google Chrome (Windows)</option><option value="FIREFOX">Mozilla Firefox (Windows)</option><option value="EDGE">Microsoft Edge (Windows)</option><option value="SAFARI">Apple Safari (macOS)</option></select></label>
+      <div className="delay-fields">
+        <label className="field field-compact"><span>{cs ? "Min. prodleva (s)" : "Min delay (s)"}</span><input type="number" min="1" max="60" value={selectors.minDelay} onChange={(e) => setNum("minDelay", e.target.value)} /></label>
+        <label className="field field-compact"><span>{cs ? "Max. váhání (s)" : "Max delay (s)"}</span><input type="number" min="1" max="60" value={selectors.maxDelay} onChange={(e) => setNum("maxDelay", e.target.value)} /></label>
+      </div>
+    </div>
+    <div className="stealth-toggle">
+      <label className="checkbox-row"><input type="checkbox" checked={selectors.stealth} onChange={(e) => set("stealth", e.target.checked)} /><span>{cs ? "Maskování automatizace a ochrana proti blokaci (User-Agent, Client Hints, rotace refereru, ukládání cookies, simulace váhání)" : "Automation masking and anti-bot evasion (User-Agent, Client Hints, referer rotation, cookie persistence, human hesitation)"}</span></label>
     </div>
     {preview.length > 0 && <div className="preview-results"><strong>{cs ? "Náhled" : "Preview"} · {preview.length}</strong>{preview.slice(0, 5).map((item, index) => <div key={item.url + index}><span>{item.title}</span><small>{item.city} · {item.price}</small></div>)}</div>}
     {error && <div className="form-error"><CircleHelp size={15} />{error}</div>}

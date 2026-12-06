@@ -36,6 +36,7 @@ export type Source = {
   state: string;
   listingCount: number;
   checkedAt?: string;
+  selectors?: string;
 };
 
 export type Run = {

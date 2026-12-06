@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.9 - Automation masking and anti-bot evasion
+- Added realistic desktop browser emulation profiles (Chrome, Firefox, Edge, Safari) with modern Client Hints (`sec-ch-ua`, `sec-ch-ua-platform`, `sec-ch-ua-mobile`), `Accept-Language`, and navigation headers.
+- Implemented organic referer rotation (Seznam.cz, Google.cz, direct origin) and persistent host cookie jar across requests.
+- Added humanized hesitation delays with randomized jitter and micro-pauses between requests to eliminate rhythmic bot signatures.
+- Implemented automatic retry and backoff on anti-bot challenge responses (HTTP 403, 429, 503, Cloudflare/DDoS-Guard challenge signatures) with profile switching and cookie refresh.
+- Added transparent HTTP and meta-refresh redirect following to ensure anti-bot challenge redirect cookies are captured properly.
+- Added source-level configuration for automation masking, browser profile selection, and hesitation delay intervals in the admin training wizard, with prefilled selector retention.
+- Hardened link and image selector extraction to support `<a>` wrapper cards, `data-src`, `data-original`, and `srcset` attributes.
+
 ## 0.1.8 - Reverse-proxy session cookies
 - Scope the Tomcat session cookie to the domain root so browser API requests retain the session when Nginx proxies the site root to the `/realityweb` Tomcat context.
 

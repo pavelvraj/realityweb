@@ -427,6 +427,11 @@ td strong { color: #30433a; font-size: 11px; }
 .training-actions { flex-wrap: wrap; }
 .danger-quiet { color: #9c4c42; }
 .danger-quiet:hover { color: #923c32; background: #fbedeb; }
+.delay-fields { display: flex; gap: 8px; }
+.delay-fields .field { flex: 1 1 0; }
+.stealth-toggle { margin-top: 10px; padding: 9px 11px; border-radius: 6px; background: #f3f7f4; border: 1px solid #dce8df; }
+.checkbox-row { display: flex; align-items: flex-start; gap: 8px; font-size: 11px; color: #435b4c; cursor: pointer; line-height: 1.4; }
+.checkbox-row input { margin-top: 2px; }
 @media (max-width: 480px) {
   .training-grid { grid-template-columns: 1fr; }
   .training-actions .button { flex: 1 1 auto; }

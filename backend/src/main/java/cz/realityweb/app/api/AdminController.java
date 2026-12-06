@@ -90,7 +90,8 @@ public class AdminController {
     @PostMapping("/admin/sources/{id}/diagnose")
     public CrawlerService.Diagnostic diagnose(@PathVariable long id) {
         SourceDto source = findSource(id);
-        CrawlerService.Diagnostic result = crawler.inspect(source.baseUrl());
+        ExtractionSelectors selectors = parseSourceSelectors(source.selectors());
+        CrawlerService.Diagnostic result = crawler.inspect(source.baseUrl(), selectors);
         jdbc.update("UPDATE rw_sources SET last_checked_at=?,state=CASE WHEN state='NEW' THEN 'CHECKED' ELSE state END WHERE id=?",
                 Timestamp.from(Instant.now()), id);
         return result;
@@ -359,11 +360,23 @@ public class AdminController {
     private List<SourceDto> sourceQuery(boolean activeOnly) {
         String stateFilter = activeOnly ? "WHERE s.state='ACTIVE'" : "";
         return jdbc.query("""
-                SELECT s.id,s.name,s.base_url,s.state,s.last_checked_at,count(l.id) AS listing_count
+                SELECT s.id,s.name,s.base_url,s.state,s.last_checked_at,s.selectors::text AS selectors,count(l.id) AS listing_count
                 FROM rw_sources s LEFT JOIN rw_listings l ON l.source_id=s.id
                 """ + stateFilter + " GROUP BY s.id ORDER BY s.name",
                 (rs, row) -> new SourceDto(rs.getLong("id"), rs.getString("name"), rs.getString("base_url"),
-                        rs.getString("state"), rs.getLong("listing_count"), iso(rs.getTimestamp("last_checked_at"))));
+                        rs.getString("state"), rs.getLong("listing_count"), iso(rs.getTimestamp("last_checked_at")),
+                        rs.getString("selectors")));
+    }
+
+    private ExtractionSelectors parseSourceSelectors(String json) {
+        if (json == null || json.isBlank() || "{}".equals(json.trim())) {
+            return CrawlerService.defaultSelectors();
+        }
+        try {
+            return objectMapper.readValue(json, ExtractionSelectors.class);
+        } catch (Exception ignored) {
+            return CrawlerService.defaultSelectors();
+        }
     }
 
     private void requireText(String value, String message) {
@@ -417,7 +430,7 @@ public class AdminController {
     }
 
     public record SourceRequest(String name, String baseUrl) {}
-    public record SourceDto(long id, String name, String baseUrl, String state, long listingCount, String checkedAt) {}
+    public record SourceDto(long id, String name, String baseUrl, String state, long listingCount, String checkedAt, String selectors) {}
     public record TrainRequest(ExtractionSelectors selectors, boolean confirmed) {}
     public record JobDefinitionRequest(String name, int intervalMinutes, List<Long> sourceIds) {}
     public record JobDefinitionDto(long id, String name, int intervalMinutes, List<Long> sourceIds, boolean active, String nextRunAt) {}

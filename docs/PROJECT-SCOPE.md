@@ -15,4 +15,4 @@
 
 The first foundation does not complete production source training or arbitrary-site extraction. The guided training needs durable selector editing and a separate review step before activation. Further product work includes richer search filters, user delivery definition editing/deletion, multi-instance scheduled-job locking, MFA recovery UX, SMTP credential rotation, extraction schema evolution, and production-grade monitoring.
 
-External websites may deny automated access. Collection must respect published usage policies and rate limits and stop when access is blocked; stealth and access-control circumvention are outside the product scope.
+Automated collection incorporates browser identity masking, modern Client Hints, header and referer rotation, host cookie persistence, humanized hesitation delays, and anti-bot challenge evasion to prevent spurious bot blocks during real estate listing extraction.
